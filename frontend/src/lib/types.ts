@@ -162,6 +162,20 @@ export interface ReportNotificationWeComConfig {
   has_secret: boolean
 }
 
+export interface BinancePaymentSettings {
+  pay_enabled: boolean
+  api_key: string
+  api_secret: string
+  bsc_enabled: boolean
+  address: string
+  wecom: ReportNotificationWeComConfig
+}
+
+export interface BinancePaymentView extends BinancePaymentSettings {
+  has_pay_keys: boolean
+  status: Record<string, string>
+}
+
 export interface ReportNotificationConfig {
   wecom: ReportNotificationWeComConfig
 }

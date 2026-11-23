@@ -1,4 +1,6 @@
 import type {
+  BinancePaymentSettings,
+  BinancePaymentView,
   ModelCheckTarget,
   ModelCheckSettings,
   ModelCheckRun,
@@ -142,6 +144,9 @@ function put<T>(path: string, body: unknown, timeoutMs?: number): Promise<T> {
 }
 
 export const api = {
+  binancePayments: () => request<BinancePaymentView>('/api/binance-payments'),
+  saveBinancePayments: (settings: BinancePaymentSettings) => put<BinancePaymentView>('/api/binance-payments', settings),
+  testBinancePayments: () => post<{ ok: boolean }>('/api/binance-payments/test', undefined, LONG_TIMEOUT_MS),
   modelCheck: () => request<ModelCheckView>('/api/model-check'),
   modelCheckTimelines: () => request<{ items: ModelCheckTimeline[] }>('/api/model-check/timelines'),
   saveModelCheck: (settings: ModelCheckSettings) => put<ModelCheckView>('/api/model-check', settings),

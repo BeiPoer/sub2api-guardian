@@ -131,6 +131,12 @@ var schemaStatements = []string{
 	)`,
 	`CREATE INDEX IF NOT EXISTS idx_sessions_user ON sessions(user_id)`,
 	`CREATE INDEX IF NOT EXISTS idx_sessions_expiry ON sessions(expires_at)`,
+	`CREATE TABLE IF NOT EXISTS binance_receipts (
+		event_id TEXT PRIMARY KEY,
+		message TEXT NOT NULL,
+		sent INTEGER NOT NULL DEFAULT 0
+	)`,
+	`CREATE INDEX IF NOT EXISTS idx_binance_pending ON binance_receipts(sent) WHERE sent=0`,
 	`CREATE TABLE IF NOT EXISTS memos (
 		id INTEGER PRIMARY KEY AUTOINCREMENT,
 		title TEXT NOT NULL,

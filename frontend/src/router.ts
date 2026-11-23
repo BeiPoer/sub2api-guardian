@@ -78,6 +78,7 @@ const router = createRouter({
       name: 'memos',
       component: () => import('@/views/MemosView.vue')
     },
+    { path: '/tools/binance-payments', name: 'binance-payments', component: () => import('@/views/BinancePaymentsView.vue') },
     { path: '/account', name: 'account', component: () => import('@/views/AccountView.vue') },
     { path: '/:pathMatch(.*)*', redirect: '/' }
   ]

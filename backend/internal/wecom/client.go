@@ -27,10 +27,11 @@ const (
 )
 
 type Settings struct {
-	CorpID  string
-	AgentID int64
-	Secret  string
-	Target  string
+	CheckDuplicates bool
+	CorpID          string
+	AgentID         int64
+	Secret          string
+	Target          string
 }
 
 type cachedToken struct {
@@ -220,6 +221,10 @@ func (c *Client) sendMessage(ctx context.Context, settings Settings, kind Messag
 		"touser":  settings.Target,
 		"msgtype": string(kind),
 		"agentid": settings.AgentID,
+	}
+	if settings.CheckDuplicates {
+		payload["enable_duplicate_check"] = 1
+		payload["duplicate_check_interval"] = 4 * 60 * 60
 	}
 	if kind == Markdown {
 		payload["markdown"] = map[string]string{"content": content}
