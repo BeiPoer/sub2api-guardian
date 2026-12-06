@@ -87,34 +87,36 @@ type SourceSummary struct {
 
 // ChannelUsageConfig 是对外返回的配置与运行状态。
 type ChannelUsageConfig struct {
-	WeComTarget           string `json:"wecom_target"`
-	SourceID              string `json:"source_id"`
-	Enabled               bool   `json:"enabled"`
-	IntervalMinutes       int    `json:"interval_minutes"`
-	StartHour             int    `json:"start_hour"`
-	EndHour               int    `json:"end_hour"`
-	Timezone              string `json:"timezone"`
-	LookbackHours         int    `json:"lookback_hours"`
-	FirstTokenThresholdMS int64  `json:"first_token_threshold_ms"`
-	TriggerCount          int    `json:"trigger_count"`
-	LastRunAt             string `json:"last_run_at"`
-	LastStatus            string `json:"last_status"`
-	LastError             string `json:"last_error"`
-	NextRunAt             string `json:"next_run_at"`
+	CustomWeCom           *store.ScheduledReportWeComSettings `json:"custom_wecom,omitempty"`
+	WeComTarget           string                              `json:"wecom_target"`
+	SourceID              string                              `json:"source_id"`
+	Enabled               bool                                `json:"enabled"`
+	IntervalMinutes       int                                 `json:"interval_minutes"`
+	StartHour             int                                 `json:"start_hour"`
+	EndHour               int                                 `json:"end_hour"`
+	Timezone              string                              `json:"timezone"`
+	LookbackHours         int                                 `json:"lookback_hours"`
+	FirstTokenThresholdMS int64                               `json:"first_token_threshold_ms"`
+	TriggerCount          int                                 `json:"trigger_count"`
+	LastRunAt             string                              `json:"last_run_at"`
+	LastStatus            string                              `json:"last_status"`
+	LastError             string                              `json:"last_error"`
+	NextRunAt             string                              `json:"next_run_at"`
 }
 
 // DailyReportConfig 是对外返回的每日报告配置与运行状态。
 type DailyReportConfig struct {
-	WeComTarget string `json:"wecom_target"`
-	Weekday     int    `json:"weekday,omitempty"`
-	SourceID    string `json:"source_id"`
-	Enabled     bool   `json:"enabled"`
-	RunHour     int    `json:"run_hour"`
-	Timezone    string `json:"timezone"`
-	LastRunAt   string `json:"last_run_at"`
-	LastStatus  string `json:"last_status"`
-	LastError   string `json:"last_error"`
-	NextRunAt   string `json:"next_run_at"`
+	CustomWeCom *store.ScheduledReportWeComSettings `json:"custom_wecom,omitempty"`
+	WeComTarget string                              `json:"wecom_target"`
+	Weekday     int                                 `json:"weekday,omitempty"`
+	SourceID    string                              `json:"source_id"`
+	Enabled     bool                                `json:"enabled"`
+	RunHour     int                                 `json:"run_hour"`
+	Timezone    string                              `json:"timezone"`
+	LastRunAt   string                              `json:"last_run_at"`
+	LastStatus  string                              `json:"last_status"`
+	LastError   string                              `json:"last_error"`
+	NextRunAt   string                              `json:"next_run_at"`
 }
 
 type WeComInput struct {
@@ -126,16 +128,17 @@ type WeComInput struct {
 }
 
 type SaveInput struct {
-	WeComTarget           string `json:"wecom_target"`
-	SourceID              string `json:"source_id"`
-	Enabled               bool   `json:"enabled"`
-	IntervalMinutes       int    `json:"interval_minutes"`
-	StartHour             int    `json:"start_hour"`
-	EndHour               int    `json:"end_hour"`
-	Timezone              string `json:"timezone"`
-	LookbackHours         int    `json:"lookback_hours"`
-	FirstTokenThresholdMS int64  `json:"first_token_threshold_ms"`
-	TriggerCount          int    `json:"trigger_count"`
+	CustomWeCom           *store.ScheduledReportWeComSettings `json:"custom_wecom,omitempty"`
+	WeComTarget           string                              `json:"wecom_target"`
+	SourceID              string                              `json:"source_id"`
+	Enabled               bool                                `json:"enabled"`
+	IntervalMinutes       int                                 `json:"interval_minutes"`
+	StartHour             int                                 `json:"start_hour"`
+	EndHour               int                                 `json:"end_hour"`
+	Timezone              string                              `json:"timezone"`
+	LookbackHours         int                                 `json:"lookback_hours"`
+	FirstTokenThresholdMS int64                               `json:"first_token_threshold_ms"`
+	TriggerCount          int                                 `json:"trigger_count"`
 }
 
 type DailySaveInput struct {
@@ -147,11 +150,12 @@ type DailySaveInput struct {
 }
 
 type PeriodicScheduleInput struct {
-	Enabled     bool   `json:"enabled"`
-	RunHour     int    `json:"run_hour"`
-	Timezone    string `json:"timezone"`
-	WeComTarget string `json:"wecom_target"`
-	Weekday     int    `json:"weekday,omitempty"`
+	CustomWeCom *store.ScheduledReportWeComSettings `json:"custom_wecom,omitempty"`
+	Enabled     bool                                `json:"enabled"`
+	RunHour     int                                 `json:"run_hour"`
+	Timezone    string                              `json:"timezone"`
+	WeComTarget string                              `json:"wecom_target"`
+	Weekday     int                                 `json:"weekday,omitempty"`
 }
 
 type PeriodicSaveInput struct {
@@ -232,17 +236,19 @@ type storedWeComConfig struct {
 }
 
 type storedConfig struct {
-	WeComTarget           string `json:"wecom_target,omitempty"`
-	SourceID              string `json:"source_id,omitempty"`
-	LookbackHours         int    `json:"lookback_hours"`
-	FirstTokenThresholdMS int64  `json:"first_token_threshold_ms"`
-	TriggerCount          int    `json:"trigger_count"`
+	CustomWeCom           *store.ScheduledReportWeComSettings `json:"custom_wecom,omitempty"`
+	WeComTarget           string                              `json:"wecom_target,omitempty"`
+	SourceID              string                              `json:"source_id,omitempty"`
+	LookbackHours         int                                 `json:"lookback_hours"`
+	FirstTokenThresholdMS int64                               `json:"first_token_threshold_ms"`
+	TriggerCount          int                                 `json:"trigger_count"`
 }
 
 type storedDailyConfig struct {
-	SourceID    string `json:"source_id,omitempty"`
-	WeComTarget string `json:"wecom_target,omitempty"`
-	Weekday     int    `json:"weekday,omitempty"`
+	CustomWeCom *store.ScheduledReportWeComSettings `json:"custom_wecom,omitempty"`
+	SourceID    string                              `json:"source_id,omitempty"`
+	WeComTarget string                              `json:"wecom_target,omitempty"`
+	Weekday     int                                 `json:"weekday,omitempty"`
 }
 
 type legacyStoredConfig struct {

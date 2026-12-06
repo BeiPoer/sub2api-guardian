@@ -107,6 +107,8 @@ func (m *Manager) DailyView() (DailyView, error) {
 }
 
 func (m *Manager) Save(input SaveInput) (View, error) {
+	m.configMu.Lock()
+	defer m.configMu.Unlock()
 	if err := validateSaveInput(input); err != nil {
 		return View{}, err
 	}
@@ -118,18 +120,26 @@ func (m *Manager) Save(input SaveInput) (View, error) {
 		return View{}, err
 	}
 	sourceID := input.SourceID
-	if sourceID == "" && exists {
-		current, decodeErr := decodeStoredConfig(report.ConfigJSON)
-		if decodeErr != nil {
-			return View{}, decodeErr
+	var current storedConfig
+	if exists {
+		current, err = decodeStoredConfig(report.ConfigJSON)
+		if err != nil {
+			return View{}, err
 		}
-		sourceID = current.SourceID
+		if sourceID == "" {
+			sourceID = current.SourceID
+		}
 	}
 	sourceID, err = m.validateSourceID(sourceID)
 	if err != nil {
 		return View{}, err
 	}
+	custom, err := prepareCustomWeCom(input.CustomWeCom, current.CustomWeCom)
+	if err != nil {
+		return View{}, err
+	}
 	config := storedConfig{
+		CustomWeCom:           custom,
 		WeComTarget:           strings.TrimSpace(input.WeComTarget),
 		SourceID:              sourceID,
 		LookbackHours:         input.LookbackHours,
@@ -347,7 +357,7 @@ func (m *Manager) execute(ctx context.Context, report store.ScheduledReport, con
 		WindowEnd:          formatUTC(windowEnd),
 		NotificationStatus: "not_needed",
 	}
-	notificationSettings, notificationErr := m.reportNotificationSettings(config.WeComTarget)
+	notificationSettings, notificationErr := m.reportNotificationSettings(config.WeComTarget, config.CustomWeCom)
 
 	source, queryErr := m.resolveSource(config.SourceID)
 	var records []upstream.UsageRecord
@@ -418,7 +428,7 @@ func (m *Manager) executeDaily(ctx context.Context, report store.ScheduledReport
 		WindowEnd:          formatUTC(startedAt),
 		NotificationStatus: "not_needed",
 	}
-	notificationSettings, notificationErr := m.reportNotificationSettings(config.WeComTarget)
+	notificationSettings, notificationErr := m.reportNotificationSettings(config.WeComTarget, config.CustomWeCom)
 
 	source, queryErr := m.resolveSource(config.SourceID)
 	var stats upstream.DailyReportStats
@@ -541,6 +551,7 @@ func (m *Manager) viewFor(report store.ScheduledReport, config storedConfig) (Vi
 	config.SourceID = source.ID
 	return View{
 		Config: ChannelUsageConfig{
+			CustomWeCom: maskedCustomWeCom(config.CustomWeCom),
 			WeComTarget: config.WeComTarget,
 			SourceID:    config.SourceID,
 			Enabled:     report.Enabled, IntervalMinutes: report.IntervalMinutes,
@@ -579,6 +590,7 @@ func (m *Manager) dailyViewFor(report store.ScheduledReport) (DailyView, error) 
 	}
 	return DailyView{
 		Config: DailyReportConfig{
+			CustomWeCom: maskedCustomWeCom(config.CustomWeCom),
 			WeComTarget: config.WeComTarget, Weekday: config.Weekday,
 			SourceID: source.ID,
 			Enabled:  report.Enabled, RunHour: report.StartHour, Timezone: report.Timezone,

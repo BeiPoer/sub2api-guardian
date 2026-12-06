@@ -170,20 +170,23 @@ func TestAllReportsUseEffectiveNotificationTarget(t *testing.T) {
 		t.Run(string(reportType), func(t *testing.T) {
 			var targets, messages []string
 			var queryFail, sendFail bool
+			var agentID int64
 			wecomServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				if r.URL.Path == "/cgi-bin/gettoken" {
 					_ = json.NewEncoder(w).Encode(map[string]any{"errcode": 0, "access_token": "token", "expires_in": 7200})
 					return
 				}
 				var payload struct {
-					Target string `json:"touser"`
-					Text   struct {
+					AgentID int64  `json:"agentid"`
+					Target  string `json:"touser"`
+					Text    struct {
 						Content string `json:"content"`
 					} `json:"text"`
 				}
 				if err := json.NewDecoder(r.Body).Decode(&payload); err != nil {
 					t.Error(err)
 				}
+				agentID = payload.AgentID
 				targets = append(targets, payload.Target)
 				messages = append(messages, payload.Text.Content)
 				if sendFail {
@@ -214,10 +217,11 @@ func TestAllReportsUseEffectiveNotificationTarget(t *testing.T) {
 			manager := New(openReportStore(t), upstream.New(sourceServer.URL, "source-key", time.Second))
 			manager.wecom.SetBaseURL(wecomServer.URL)
 			for _, tc := range []struct {
-				name, target, globalTarget, want string
-				disabled, queryFail, sendFail    bool
+				name, target, globalTarget, want      string
+				disabled, queryFail, sendFail, custom bool
 			}{
 				{name: "override", target: " alice|bob ", globalTarget: "global-user", want: "alice|bob"},
+				{name: "custom application", custom: true, globalTarget: "global-user", want: "custom-user"},
 				{name: "clear", target: "  ", globalTarget: "global-user", want: "global-user"},
 				{name: "changed global", globalTarget: "new-global", want: "new-global"},
 				{name: "disabled", target: "alice", globalTarget: "global-user", disabled: true},
@@ -228,16 +232,22 @@ func TestAllReportsUseEffectiveNotificationTarget(t *testing.T) {
 				t.Run(tc.name, func(t *testing.T) {
 					queryFail, sendFail = tc.queryFail, tc.sendFail
 					notification := validNotificationInput()
-					notification.WeCom.Enabled, notification.WeCom.Target = !tc.disabled, tc.globalTarget
+					notification.WeCom.Enabled, notification.WeCom.Target = !tc.disabled && !tc.custom, tc.globalTarget
 					if _, err := manager.SaveNotificationSettings(notification); err != nil {
 						t.Fatal(err)
 					}
 					input := periodicTestInput()
+					var custom *store.ScheduledReportWeComSettings
+					if tc.custom {
+						custom = &store.ScheduledReportWeComSettings{Enabled: true, CorpID: "other-corp", AgentID: 984, Secret: "other-secret", Target: "custom-user"}
+					}
+					input.Daily.CustomWeCom, input.Weekly.CustomWeCom = custom, custom
 					input.Daily.WeComTarget, input.Weekly.WeComTarget = tc.target, tc.target
 					if _, err := manager.SavePeriodic(input); err != nil {
 						t.Fatal(err)
 					}
 					channelInput := validSaveInput(1)
+					channelInput.CustomWeCom = custom
 					channelInput.WeComTarget = tc.target
 					if view, err := manager.Save(channelInput); err != nil || view.Config.WeComTarget != strings.TrimSpace(tc.target) {
 						t.Fatalf("channel save: %+v %v", view, err)
@@ -258,6 +268,9 @@ func TestAllReportsUseEffectiveNotificationTarget(t *testing.T) {
 						wantStatus = "disabled"
 					} else if tc.sendFail {
 						wantStatus = "failed"
+					}
+					if tc.custom && agentID != custom.AgentID {
+						t.Fatalf("custom AgentID = %d, want %d", agentID, custom.AgentID)
 					}
 					if run.NotificationStatus != wantStatus {
 						t.Fatalf("run: %+v", run)

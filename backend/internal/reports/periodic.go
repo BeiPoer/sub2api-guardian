@@ -102,7 +102,7 @@ func (m *Manager) saveLegacyDaily(input DailySaveInput) error {
 		}
 		schedules[i] = PeriodicScheduleInput{
 			Enabled: report.Enabled, RunHour: report.StartHour, Timezone: report.Timezone,
-			WeComTarget: config.WeComTarget, Weekday: config.Weekday,
+			CustomWeCom: config.CustomWeCom, WeComTarget: config.WeComTarget, Weekday: config.Weekday,
 		}
 	}
 	schedules[0].Enabled, schedules[0].RunHour, schedules[0].Timezone = input.Enabled, input.RunHour, input.Timezone
@@ -143,8 +143,17 @@ func (m *Manager) savePeriodicReports(reports [2]store.ScheduledReport, sourceID
 		if i == 0 {
 			schedule.Weekday = 0
 		}
+		current, err := decodeDailyStoredConfig(reports[i].ConfigJSON)
+		if err != nil {
+			return err
+		}
+		custom, err := prepareCustomWeCom(schedule.CustomWeCom, current.CustomWeCom)
+		if err != nil {
+			return err
+		}
 		raw, err := json.Marshal(storedDailyConfig{
-			SourceID: sourceID, WeComTarget: strings.TrimSpace(schedule.WeComTarget), Weekday: schedule.Weekday,
+			CustomWeCom: custom,
+			SourceID:    sourceID, WeComTarget: strings.TrimSpace(schedule.WeComTarget), Weekday: schedule.Weekday,
 		})
 		if err != nil {
 			return err
@@ -195,6 +204,34 @@ func (m *Manager) ensurePeriodicReport(reportType store.ScheduledReportType) (st
 	return report, err
 }
 
+func prepareCustomWeCom(input, current *store.ScheduledReportWeComSettings) (*store.ScheduledReportWeComSettings, error) {
+	if input == nil {
+		return nil, nil
+	}
+	custom := *input
+	custom.Secret = strings.TrimSpace(custom.Secret)
+	if custom.Secret == "" && current != nil {
+		custom.Secret = current.Secret
+	}
+	custom.HasSecret = custom.Secret != ""
+	if err := wecom.Validate(toWeComSettings(custom), custom.Enabled); err != nil {
+		return nil, invalid(err.Error())
+	}
+	custom.CorpID = strings.TrimSpace(custom.CorpID)
+	custom.Target = strings.TrimSpace(custom.Target)
+	return &custom, nil
+}
+
+func maskedCustomWeCom(settings *store.ScheduledReportWeComSettings) *store.ScheduledReportWeComSettings {
+	if settings == nil {
+		return nil
+	}
+	custom := *settings
+	custom.HasSecret = custom.Secret != ""
+	custom.Secret = ""
+	return &custom
+}
+
 func validateReportTarget(target string) error {
 	if err := wecom.Validate(wecom.Settings{Target: target}, false); err != nil {
 		return invalid(err.Error())
@@ -202,7 +239,10 @@ func validateReportTarget(target string) error {
 	return nil
 }
 
-func (m *Manager) reportNotificationSettings(target string) (store.ScheduledReportNotificationSettings, error) {
+func (m *Manager) reportNotificationSettings(target string, custom *store.ScheduledReportWeComSettings) (store.ScheduledReportNotificationSettings, error) {
+	if custom != nil {
+		return store.ScheduledReportNotificationSettings{WeCom: *custom}, nil
+	}
 	settings, err := m.notificationSettings()
 	if target = strings.TrimSpace(target); target != "" {
 		settings.WeCom.Target = target

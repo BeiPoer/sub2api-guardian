@@ -219,6 +219,7 @@ export interface ReportSourceSummary {
 }
 
 export interface ChannelUsageReportConfig {
+  custom_wecom?: ReportNotificationWeComConfig
   wecom_target: string
   source_id: string
   enabled: boolean
@@ -268,6 +269,7 @@ export interface ChannelUsageReportView {
 }
 
 export interface ChannelUsageReportSaveInput {
+  custom_wecom?: ReportNotificationWeComConfig
   wecom_target: string
   source_id: string
   enabled: boolean
@@ -281,6 +283,7 @@ export interface ChannelUsageReportSaveInput {
 }
 
 export interface DailyReportConfig {
+  custom_wecom?: ReportNotificationWeComConfig
   wecom_target: string
   weekday?: number
   source_id: string
@@ -340,6 +343,7 @@ export interface DailyReportSaveInput {
 export type ReportPeriod = 'daily' | 'weekly'
 
 export interface PeriodicScheduleInput {
+  custom_wecom?: ReportNotificationWeComConfig
   enabled: boolean
   run_hour: number
   timezone: string

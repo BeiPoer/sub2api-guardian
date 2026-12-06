@@ -88,7 +88,7 @@
             <div>
               <h2 class="text-base font-semibold text-gray-900 dark:text-white">调度与统计</h2>
               <p class="mt-0.5 text-sm text-gray-500 dark:text-dark-400">
-                定时检查每分钟判断一次；开始和结束小时均包含，立即执行会忽略时间窗口但仍遵守报告互斥锁。企微通知在通知配置中统一管理。
+                定时检查每分钟判断一次；开始和结束小时均包含，立即执行会忽略时间窗口但仍遵守报告互斥锁。
               </p>
             </div>
             <RouterLink to="/reports/notifications" class="btn btn-secondary btn-sm">
@@ -133,7 +133,7 @@
                 hint="必须是 Go 可解析的时区名称。"
               />
               <div class="sm:col-span-2 lg:col-span-4">
-                <Field v-model="form.wecom_target" label="企微接收人（留空使用全局）" placeholder="@all 或 zhangsan|lisi" />
+                <ReportWeComFields v-model="form.custom_wecom" v-model:target="form.wecom_target" />
               </div>
             </div>
           </div>
@@ -292,6 +292,7 @@ import { RouterLink } from 'vue-router'
 import AppLayout from '@/components/AppLayout.vue'
 import Badge from '@/components/Badge.vue'
 import EmptyState from '@/components/EmptyState.vue'
+import ReportWeComFields from '@/components/ReportWeComFields.vue'
 import Field from '@/components/Field.vue'
 import Icon from '@/components/Icon.vue'
 import MiniPager from '@/components/MiniPager.vue'
@@ -381,6 +382,7 @@ async function load() {
 function applyView(report: ChannelUsageReportView) {
   form.value = {
     wecom_target: report.config.wecom_target,
+    custom_wecom: report.config.custom_wecom,
     source_id: report.config.source_id,
     enabled: report.config.enabled,
     interval_minutes: report.config.interval_minutes,
@@ -420,6 +422,7 @@ async function save() {
   try {
     const payload: ChannelUsageReportSaveInput = {
       wecom_target: form.value.wecom_target,
+      custom_wecom: form.value.custom_wecom,
       source_id: form.value.source_id,
       enabled: form.value.enabled,
       interval_minutes: Number(form.value.interval_minutes),

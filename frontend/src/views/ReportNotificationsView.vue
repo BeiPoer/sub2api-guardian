@@ -1,5 +1,5 @@
 <template>
-  <AppLayout title="通知配置" subtitle="统一管理所有定时报告共用的企业微信通知">
+  <AppLayout title="通知配置" subtitle="管理定时报告默认使用的企业微信通知">
     <div v-if="loading" class="card flex min-h-64 items-center justify-center gap-3 text-sm text-gray-500 dark:text-dark-400">
       <span class="h-4 w-4 animate-spin rounded-full border-2 border-primary-500 border-t-transparent" />
       正在加载通知配置…
@@ -15,7 +15,7 @@
             </Badge>
           </div>
           <p class="mt-1 max-w-3xl text-sm leading-relaxed text-gray-500 dark:text-dark-400">
-            这里的企微应用配置供所有定时报告共用；渠道管理中的企微告警配置仍保持独立。
+            渠道使用报告、日报和周报默认使用这里的配置，也可以在各自的报告页面选择自定义企微应用。
           </p>
         </div>
         <button type="button" class="btn btn-primary btn-sm" :disabled="busy" @click="save">

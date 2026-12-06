@@ -62,7 +62,7 @@
             <Field v-model="form.run_hour" label="执行小时" type="number" suffix="时" :min="0" :max="23" />
             <Field v-model="form.timezone" label="时区" placeholder="Asia/Shanghai" />
             <div class="sm:col-span-2">
-              <Field v-model="form.wecom_target" label="企微接收人（留空使用全局）" placeholder="@all 或 zhangsan|lisi" />
+              <ReportWeComFields v-model="form.custom_wecom" v-model:target="form.wecom_target" />
             </div>
           </div>
           <div class="flex flex-wrap gap-x-6 gap-y-2 text-sm text-gray-500 dark:text-dark-400">
@@ -148,6 +148,7 @@ import { RouterLink, useRoute, useRouter } from 'vue-router'
 import AppLayout from '@/components/AppLayout.vue'
 import Badge from '@/components/Badge.vue'
 import EmptyState from '@/components/EmptyState.vue'
+import ReportWeComFields from '@/components/ReportWeComFields.vue'
 import Field from '@/components/Field.vue'
 import Icon from '@/components/Icon.vue'
 import MiniPager from '@/components/MiniPager.vue'
@@ -204,7 +205,7 @@ const stats = computed(() => {
 })
 
 function scheduleInput(schedule: PeriodicScheduleInput): PeriodicScheduleInput {
-  return { enabled: schedule.enabled, run_hour: Number(schedule.run_hour), timezone: schedule.timezone, wecom_target: schedule.wecom_target, ...(schedule.weekday === undefined ? {} : { weekday: Number(schedule.weekday) }) }
+  return { enabled: schedule.enabled, run_hour: Number(schedule.run_hour), timezone: schedule.timezone, wecom_target: schedule.wecom_target, custom_wecom: schedule.custom_wecom, ...(schedule.weekday === undefined ? {} : { weekday: Number(schedule.weekday) }) }
 }
 
 function applyView(report: PeriodicReportView) {
