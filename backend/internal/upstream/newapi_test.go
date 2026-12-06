@@ -135,6 +135,51 @@ func TestNewAPIDailyStatsConversionAndBoundaries(t *testing.T) {
 	}
 }
 
+func TestNewAPIReportSplitsDaysAndResetsPagination(t *testing.T) {
+	loc := time.FixedZone("CST", 8*60*60)
+	start := time.Date(2026, 12, 5, 0, 0, 0, 0, loc)
+	midnight := start.AddDate(0, 0, 1)
+	end := midnight.Add(time.Hour + time.Millisecond)
+	type window struct{ first, last, page int64 }
+	want := []window{
+		{start.Unix(), midnight.Unix() - 1, 1},
+		{start.Unix(), midnight.Unix() - 1, 2},
+		{midnight.Unix(), end.Unix(), 1},
+	}
+	var calls atomic.Int64
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var data any
+		switch r.URL.Path {
+		case "/api/status":
+			data = map[string]any{"quota_per_unit": 100, "quota_display_type": "USD"}
+		case "/api/log/":
+			query := r.URL.Query()
+			first, _ := strconv.ParseInt(query.Get("start_timestamp"), 10, 64)
+			last, _ := strconv.ParseInt(query.Get("end_timestamp"), 10, 64)
+			page, _ := strconv.ParseInt(query.Get("p"), 10, 64)
+			i := int(calls.Add(1)) - 1
+			if i >= len(want) || (window{first, last, page}) != want[i] {
+				t.Errorf("unexpected request %d: %s", i, r.URL.RawQuery)
+			}
+			total := 1
+			if first == start.Unix() {
+				total = 2
+			}
+			data = newAPIPage[newAPILog]{PageSize: 1, Total: total, Items: []newAPILog{
+				{CreatedAt: last, Quota: 100, CompletionTokens: 10},
+			}}
+		default:
+			data = map[string]any{"items": []any{}}
+		}
+		_ = json.NewEncoder(w).Encode(map[string]any{"success": true, "data": data})
+	}))
+	defer server.Close()
+	stats, err := NewNewAPI(server.URL, "token", 1, time.Second).GetDailyReportStats(context.Background(), start, end, "Asia/Shanghai")
+	if err != nil || calls.Load() != 3 || stats.TotalActualCost != 3 || stats.TotalTokens != 30 {
+		t.Fatalf("calls=%d stats=%+v err=%v", calls.Load(), stats, err)
+	}
+}
+
 func TestNewAPIQuotaDisplayModes(t *testing.T) {
 	tests := []struct {
 		status newAPIStatus

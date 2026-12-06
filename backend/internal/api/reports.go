@@ -172,9 +172,7 @@ func (s *Server) periodicReportRuns(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) runPeriodicReport(w http.ResponseWriter, r *http.Request) {
-	ctx, cancel := context.WithTimeout(r.Context(), 10*time.Minute)
-	defer cancel()
-	run, err := s.scheduledReports.RunPeriodicNow(ctx, store.ScheduledReportType(r.PathValue("period")))
+	run, err := s.scheduledReports.RunPeriodicNow(r.Context(), store.ScheduledReportType(r.PathValue("period")))
 	if err != nil {
 		writeReportError(w, err)
 		return

@@ -433,7 +433,11 @@ func (m *Manager) executeDaily(ctx context.Context, report store.ScheduledReport
 	source, queryErr := m.resolveSource(config.SourceID)
 	var stats upstream.DailyReportStats
 	if queryErr == nil {
-		queryCtx, cancel := context.WithTimeout(ctx, 3*time.Minute)
+		queryTimeout := 3 * time.Minute
+		if report.Type == store.ScheduledReportWeekly {
+			queryTimeout *= 7
+		}
+		queryCtx, cancel := context.WithTimeout(ctx, queryTimeout)
 		stats, queryErr = source.GetDailyReportStats(queryCtx, windowStart, startedAt, report.Timezone)
 		cancel()
 	}

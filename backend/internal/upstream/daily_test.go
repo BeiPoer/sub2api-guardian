@@ -152,6 +152,7 @@ func TestWeeklyStatsUseWholeWindowAndDeduplicateRechargeUsers(t *testing.T) {
 	end := time.Date(2026, 9, 6, 9, 0, 0, 0, location)
 	for _, sourceType := range []string{"sub2api", "newapi"} {
 		t.Run(sourceType, func(t *testing.T) {
+			nextLogStart := start
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				var data any
 				times := []time.Time{end, end.Add(-time.Hour), start.Add(time.Hour), start, start.Add(-time.Second)}
@@ -166,9 +167,14 @@ func TestWeeklyStatsUseWholeWindowAndDeduplicateRechargeUsers(t *testing.T) {
 					data = map[string]any{"quota_per_unit": 100, "quota_display_type": "USD"}
 				case "/api/log/":
 					q := r.URL.Query()
-					if q.Get("start_timestamp") != strconv.FormatInt(start.Unix(), 10) || q.Get("end_timestamp") != strconv.FormatInt(end.Unix(), 10) {
+					nextDay := nextLogStart.AddDate(0, 0, 1)
+					if nextDay.After(end) {
+						nextDay = end
+					}
+					if q.Get("start_timestamp") != strconv.FormatInt(nextLogStart.Unix(), 10) || q.Get("end_timestamp") != strconv.FormatInt(nextDay.Unix()-1, 10) {
 						t.Errorf("weekly timestamp query: %s", r.URL.RawQuery)
 					}
+					nextLogStart = nextDay
 					var items []any
 					for _, at := range times {
 						items = append(items, map[string]any{"created_at": at.Unix(), "quota": 100, "prompt_tokens": 60, "completion_tokens": 40})

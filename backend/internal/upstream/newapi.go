@@ -153,19 +153,31 @@ func (c *NewAPIClient) GetDailyReportStats(ctx context.Context, start, end time.
 	if err != nil {
 		return DailyReportStats{}, err
 	}
-	logs, err := c.consumptionLogs(ctx, start, end)
-	if err != nil {
-		return DailyReportStats{}, fmt.Errorf("查询 New API 每日消费日志失败: %w", err)
-	}
 	var rawQuota float64
 	var totalTokens int64
-	for _, item := range logs {
-		createdAt := time.Unix(item.CreatedAt, 0)
-		if createdAt.Before(start) || !createdAt.Before(end) {
-			continue
+	for from := start.In(location); from.Before(end); {
+		to := time.Date(from.Year(), from.Month(), from.Day()+1, 0, 0, 0, 0, location)
+		// A skipped local midnight can normalize back into the previous day.
+		if !to.After(from) {
+			to = from.Add(time.Hour)
 		}
-		rawQuota += float64(item.Quota)
-		totalTokens += item.PromptTokens + item.CompletionTokens
+		if to.After(end) {
+			to = end
+		}
+		// New API includes both timestamp bounds. Keep adjacent days disjoint.
+		err := visitNewAPIPages(ctx, c, consumptionLogPath(from, to.Add(-time.Nanosecond)), func(items []newAPILog) {
+			for _, item := range items {
+				createdAt := time.Unix(item.CreatedAt, 0)
+				if !createdAt.Before(from) && createdAt.Before(to) {
+					rawQuota += float64(item.Quota)
+					totalTokens += item.PromptTokens + item.CompletionTokens
+				}
+			}
+		})
+		if err != nil {
+			return DailyReportStats{}, fmt.Errorf("查询 New API %s 消费日志失败: %w", from.Format("2006-01-02"), err)
+		}
+		from = to
 	}
 
 	users, err := fetchNewAPIPages[newAPIUser](ctx, c, func(page int) string {
@@ -219,32 +231,48 @@ func (c *NewAPIClient) GetDailyReportStats(ctx context.Context, start, end time.
 }
 
 func (c *NewAPIClient) consumptionLogs(ctx context.Context, start, end time.Time) ([]newAPILog, error) {
-	return fetchNewAPIPages[newAPILog](ctx, c, func(page int) string {
+	return fetchNewAPIPages[newAPILog](ctx, c, consumptionLogPath(start, end))
+}
+
+func consumptionLogPath(start, end time.Time) func(int) string {
+	return func(page int) string {
 		return "/api/log/?" + url.Values{
 			"type": {"2"}, "start_timestamp": {strconv.FormatInt(start.Unix(), 10)},
 			"end_timestamp": {strconv.FormatInt(end.Unix(), 10)},
 			"p":             {strconv.Itoa(page)}, "page_size": {strconv.Itoa(newAPIPageSize)},
 		}.Encode()
-	})
+	}
 }
 
 func fetchNewAPIPages[T any](ctx context.Context, client *NewAPIClient, path func(int) string) ([]T, error) {
 	items := make([]T, 0, newAPIPageSize)
+	err := visitNewAPIPages(ctx, client, path, func(page []T) {
+		items = append(items, page...)
+	})
+	if err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+func visitNewAPIPages[T any](ctx context.Context, client *NewAPIClient, path func(int) string, visit func([]T)) error {
+	count := 0
 	for pageNumber := 1; pageNumber <= newAPIMaxPages; pageNumber++ {
 		var page newAPIPage[T]
 		if err := client.requestWithRetry(ctx, http.MethodGet, path(pageNumber), &page); err != nil {
-			return nil, err
+			return fmt.Errorf("第 %d 页: %w", pageNumber, err)
 		}
-		items = append(items, page.Items...)
+		visit(page.Items)
+		count += len(page.Items)
 		pageSize := page.PageSize
 		if pageSize <= 0 {
 			pageSize = newAPIPageSize
 		}
-		if len(page.Items) == 0 || (page.Total > 0 && len(items) >= page.Total) || (page.Total <= 0 && len(page.Items) < pageSize) {
-			return items, nil
+		if len(page.Items) == 0 || (page.Total > 0 && count >= page.Total) || (page.Total <= 0 && len(page.Items) < pageSize) {
+			return nil
 		}
 	}
-	return nil, errors.New("New API 分页数量超过安全上限")
+	return errors.New("New API 分页数量超过安全上限")
 }
 
 func (c *NewAPIClient) requestWithRetry(ctx context.Context, method, path string, out any) error {

@@ -417,7 +417,11 @@ export const api = {
       `/api/reports/periodic/${period}/runs?page=${page}&page_size=${pageSize}`
     ),
   runPeriodicReport: (period: ReportPeriod) =>
-    post<{ run: DailyReportRun }>(`/api/reports/periodic/${period}/run`, undefined, LONG_TIMEOUT_MS),
+    post<{ run: DailyReportRun }>(
+      `/api/reports/periodic/${period}/run`,
+      undefined,
+      period === 'weekly' ? 22 * 60_000 : LONG_TIMEOUT_MS
+    ),
 
   dailyReport: () =>
     request<DailyReportView>('/api/reports/daily'),
