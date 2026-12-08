@@ -23,6 +23,9 @@ type Manager struct {
 	client         *http.Client
 	wecom          *wecom.Client
 	rpcURL, payURL string
+	quoteURL       string
+	quote          cnyQuote
+	nextQuoteFetch time.Time
 	mu             sync.Mutex
 	status         map[string]string
 	cancel         context.CancelFunc
@@ -31,7 +34,7 @@ type Manager struct {
 
 func New(st *store.Store) *Manager {
 	client := &http.Client{Timeout: 12 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
-	return &Manager{st: st, client: client, wecom: wecom.New(client), rpcURL: "https://bsc-rpc.publicnode.com", payURL: "https://api.binance.com/sapi/v1/pay/transactions", status: map[string]string{}}
+	return &Manager{st: st, client: client, wecom: wecom.New(client), rpcURL: "https://bsc-rpc.publicnode.com", payURL: "https://api.binance.com/sapi/v1/pay/transactions", quoteURL: coinGeckoURL, status: map[string]string{}}
 }
 
 func (m *Manager) fetch(req *http.Request, out any) error {
@@ -244,7 +247,18 @@ func (m *Manager) deliver(ctx context.Context) error {
 	settings := wecomSettings(cfg.WeCom)
 	settings.CheckDuplicates = true
 	for _, item := range list {
-		_, err = m.wecom.Send(ctx, settings, wecom.Text, item.Message+"\n收款编号 "+item.ID)
+		message := item.DeliveryText
+		if message == "" {
+			message = item.Message + "\n收款编号 " + item.ID + m.currentQuote(ctx).conversion(item.Message)
+			if ctx.Err() != nil {
+				return ctx.Err()
+			}
+			message, err = m.st.FreezeBinanceDelivery(item.ID, message)
+			if err != nil {
+				return err
+			}
+		}
+		_, err = m.wecom.Send(ctx, settings, wecom.Text, message)
 		if err != nil {
 			return safeWeComError(err)
 		}

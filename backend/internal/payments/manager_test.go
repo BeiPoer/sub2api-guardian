@@ -108,14 +108,30 @@ func TestPayReceiptSurvivesRestartAndRetry(t *testing.T) {
 	}))
 	defer wecomServer.Close()
 	m.wecom.SetBaseURL(wecomServer.URL)
+	quoteCalls := 0
+	quotes := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		quoteCalls++
+		fmt.Fprintf(w, `{"tether":{"cny":6.67,"last_updated_at":%d}}`, time.Now().Unix())
+	}))
+	defer quotes.Close()
+	m.quoteURL = quotes.URL
 	if err = m.deliver(ctx); err == nil {
 		t.Fatal("expected delivery error")
 	}
+	// Restart between attempts to verify the exact customer credit was saved.
+	m = New(st)
+	m.wecom.SetBaseURL(wecomServer.URL)
+	m.quoteURL = quotes.URL
 	if err = m.deliver(ctx); err != nil {
 		t.Fatal(err)
 	}
 	if err = m.deliver(ctx); err != nil || sends != 2 || len(delivered) != 1 {
 		t.Fatalf("sends=%d err=%v", sends, err)
+	}
+	for message := range delivered {
+		if quoteCalls != 1 || !strings.Contains(message, "9.75 × 6.47 = 63.08 元") || !strings.Contains(message, "CNY 63.08") {
+			t.Fatal("unexpected conversion or revaluation", message, quoteCalls)
+		}
 	}
 }
 
@@ -238,5 +254,17 @@ func TestBSCFinalizedTransfers(t *testing.T) {
 	items, cursor, err := m.bsc(context.Background(), cfg)
 	if err != nil || cursor != 11 || len(items) != 2 || items[0].ID == items[1].ID || !strings.Contains(items[0].Message, "1.23 USDT") {
 		t.Fatalf("batch=%v cursor=%d err=%v", items, cursor, err)
+	}
+	if got := (cnyQuote{CNY: "6.67"}).conversion(items[0].Message); !strings.Contains(got, "1.23 × 6.47 = 7.96 元") {
+		t.Fatal(got)
+	}
+}
+
+func TestStaleQuote(t *testing.T) {
+	m := New(nil)
+	m.nextQuoteFetch = time.Now().Add(time.Minute)
+	m.quote = cnyQuote{CNY: "6.67", Updated: time.Now().Add(-11 * time.Minute).Unix()}
+	if got := m.currentQuote(context.Background()).conversion("币安收款通知\n到账 1 USDT"); !strings.Contains(got, "暂不可用") {
+		t.Fatal(got)
 	}
 }

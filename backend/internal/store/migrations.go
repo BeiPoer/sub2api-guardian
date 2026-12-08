@@ -134,6 +134,7 @@ var schemaStatements = []string{
 	`CREATE TABLE IF NOT EXISTS binance_receipts (
 		event_id TEXT PRIMARY KEY,
 		message TEXT NOT NULL,
+		delivery_text TEXT NOT NULL DEFAULT '',
 		sent INTEGER NOT NULL DEFAULT 0
 	)`,
 	`CREATE INDEX IF NOT EXISTS idx_binance_pending ON binance_receipts(sent) WHERE sent=0`,
@@ -535,6 +536,7 @@ func (s *Store) addMissingColumns() error {
 		column string
 		ddl    string
 	}{
+		{"binance_receipts", "delivery_text", `ALTER TABLE binance_receipts ADD COLUMN delivery_text TEXT NOT NULL DEFAULT ''`},
 		{"samples", "request_model", `ALTER TABLE samples ADD COLUMN request_model TEXT NOT NULL DEFAULT ''`},
 		{"image2_upstreams", "blocked_params", `ALTER TABLE image2_upstreams ADD COLUMN blocked_params TEXT NOT NULL DEFAULT ''`},
 		{"image2_upstreams", "proxy_image_urls", `ALTER TABLE image2_upstreams ADD COLUMN proxy_image_urls INTEGER NOT NULL DEFAULT 1`},

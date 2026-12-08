@@ -19,7 +19,7 @@ type BinanceMonitor struct {
 	BSCBlock    int64
 }
 
-type BinanceReceipt struct{ ID, Message string }
+type BinanceReceipt struct{ ID, Message, DeliveryText string }
 
 func (s *Store) BinanceMonitor() (m BinanceMonitor, err error) {
 	err = s.getJSON("binance_monitor", &m)
@@ -53,7 +53,7 @@ func (s *Store) SaveBinanceBatch(m BinanceMonitor, receipts []BinanceReceipt) er
 }
 
 func (s *Store) PendingBinanceReceipts() ([]BinanceReceipt, error) {
-	rows, err := s.db.Query(`SELECT event_id,message FROM binance_receipts WHERE sent=0 ORDER BY rowid LIMIT 25`)
+	rows, err := s.db.Query(`SELECT event_id,message,delivery_text FROM binance_receipts WHERE sent=0 ORDER BY rowid LIMIT 25`)
 	if err != nil {
 		return nil, err
 	}
@@ -61,12 +61,21 @@ func (s *Store) PendingBinanceReceipts() ([]BinanceReceipt, error) {
 	var list []BinanceReceipt
 	for rows.Next() {
 		var item BinanceReceipt
-		if err := rows.Scan(&item.ID, &item.Message); err != nil {
+		if err := rows.Scan(&item.ID, &item.Message, &item.DeliveryText); err != nil {
 			return nil, err
 		}
 		list = append(list, item)
 	}
 	return list, rows.Err()
+}
+
+// FreezeBinanceDelivery preserves the first valuation across retries and restarts.
+func (s *Store) FreezeBinanceDelivery(id, message string) (string, error) {
+	var frozen string
+	err := s.db.QueryRow(`UPDATE binance_receipts
+		SET delivery_text=CASE WHEN delivery_text='' THEN ? ELSE delivery_text END
+		WHERE event_id=? RETURNING delivery_text`, message, id).Scan(&frozen)
+	return frozen, err
 }
 
 func (s *Store) MarkBinanceSent(id string) error {
