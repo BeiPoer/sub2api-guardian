@@ -64,6 +64,11 @@ const router = createRouter({
       component: () => import('@/views/ConnectionView.vue')
     },
     {
+      path: '/tools/uploads',
+      name: 'uploads',
+      component: () => import('@/views/UploadsView.vue')
+    },
+    {
       path: '/tools/image2',
       name: 'image2',
       component: () => import('@/views/Image2View.vue')

@@ -18,6 +18,7 @@ export default defineConfig({
     host: '127.0.0.1',
     port: 5177,
     proxy: {
+      '/uploads/': process.env.GUARDIAN_API_PROXY || 'http://127.0.0.1:8787',
       '/api': {
         target: process.env.GUARDIAN_API_PROXY || 'http://127.0.0.1:8787',
         changeOrigin: true

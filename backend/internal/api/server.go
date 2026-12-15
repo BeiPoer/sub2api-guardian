@@ -45,8 +45,9 @@ type Server struct {
 	renewMu   sync.Mutex
 	lastRenew map[string]time.Time
 
-	authRateMu sync.Mutex
-	authRates  map[string]authRateEntry
+	authRateMu  sync.Mutex
+	authRates   map[string]authRateEntry
+	uploadSlots chan struct{}
 
 	image2Dir         string
 	image2InitErr     error
@@ -79,6 +80,7 @@ func NewServer(st *store.Store, client *upstream.Client, eng *engine.Engine, ass
 		assets:           assets,
 		lastRenew:        make(map[string]time.Time, 64),
 		authRates:        make(map[string]authRateEntry, 64),
+		uploadSlots:      make(chan struct{}, 4),
 		upstreamChannels: channelmanager.New(st),
 		scheduledReports: reports.New(st, client),
 		modelChecks:      modelcheck.New(st, client),
@@ -147,6 +149,12 @@ func (s *Server) Close() {
 // 新增接口时往表里加一行，漏加会被测试抓住。
 func (s *Server) protectedRoutes() map[string]http.HandlerFunc {
 	return map[string]http.HandlerFunc{
+		"GET /api/uploads":                                        s.listUploads,
+		"POST /api/uploads":                                       s.uploadFile,
+		"DELETE /api/uploads/{id}":                                s.deleteUpload,
+		"PUT /api/uploads/settings":                               s.saveUploadSettings,
+		"POST /api/uploads/key":                                   s.changeUploadKey,
+		"DELETE /api/uploads/key":                                 s.changeUploadKey,
 		"GET /api/binance-payments":                               s.upstreamNoStore(s.binancePayments),
 		"PUT /api/binance-payments":                               s.upstreamNoStore(s.binancePayments),
 		"POST /api/binance-payments/test":                         s.upstreamNoStore(s.testBinancePayments),
@@ -266,6 +274,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/setup", s.setupStatus)
 	mux.HandleFunc("POST /api/setup", s.setup)
 	mux.HandleFunc("POST /api/login", s.login)
+	mux.HandleFunc("POST /api/upload", s.externalUpload)
+	mux.HandleFunc("GET /uploads/{id}", s.serveUpload)
 	mux.HandleFunc("POST /internal/v1/multiplier-source/authorize", s.authorizeMultiplierSource)
 	mux.HandleFunc("GET /internal/v1/multiplier-source/status", s.multiplierSourceStatus)
 	mux.HandleFunc("POST /internal/v1/multiplier-source/resolve", s.multiplierSourceResolve)
@@ -322,10 +332,12 @@ func hardenHTTP(next http.Handler) http.Handler {
 			return
 		}
 
-		if r.Body != nil && !image2ProxyPath {
+		// 只让两个上传入口自行限制 multipart 正文，保留上面的同源检查。
+		upload := r.Pattern == "POST /api/upload" || r.Pattern == "POST /api/uploads"
+		if r.Body != nil && !image2ProxyPath && !upload {
 			r.Body = http.MaxBytesReader(w, r.Body, maxRequestBodyBytes)
 		}
-		if !image2ProxyPath && isStateChanging(r.Method) && requestHasBody(r) {
+		if !image2ProxyPath && !upload && isStateChanging(r.Method) && requestHasBody(r) {
 			mediaType, _, err := mime.ParseMediaType(r.Header.Get("Content-Type"))
 			if err != nil || !strings.EqualFold(mediaType, "application/json") {
 				writeErrorMessage(w, http.StatusUnsupportedMediaType, "请求正文必须使用 application/json")

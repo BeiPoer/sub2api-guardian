@@ -1,4 +1,7 @@
 import type {
+  UploadedFile,
+  UploadPage,
+  UploadSettings,
   BinancePaymentSettings,
   BinancePaymentView,
   ModelCheckTarget,
@@ -144,6 +147,16 @@ function put<T>(path: string, body: unknown, timeoutMs?: number): Promise<T> {
 }
 
 export const api = {
+  uploads: (page: number) => request<UploadPage>(`/api/uploads?page=${page}`),
+  saveUploadSettings: (settings: UploadSettings) => put<UploadSettings>('/api/uploads/settings', settings),
+  generateUploadKey: () => post<{ api_key: string }>('/api/uploads/key'),
+  revokeUploadKey: () => request('/api/uploads/key', { method: 'DELETE' }),
+  uploadFile: (file: File) => {
+    const body = new FormData()
+    body.append('file', file)
+    return request<UploadedFile & { url: string }>('/api/uploads', { method: 'POST', headers: {}, body }, 310_000)
+  },
+  deleteUpload: (id: string) => request(`/api/uploads/${id}`, { method: 'DELETE' }),
   binancePayments: () => request<BinancePaymentView>('/api/binance-payments'),
   saveBinancePayments: (settings: BinancePaymentSettings) => put<BinancePaymentView>('/api/binance-payments', settings),
   testBinancePayments: () => post<{ ok: boolean }>('/api/binance-payments/test', undefined, LONG_TIMEOUT_MS),

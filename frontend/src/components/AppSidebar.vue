@@ -192,6 +192,7 @@ const toolsNav = [
   { to: '/tools/binance-payments', label: '币安收款通知', icon: 'bell' as const },
   { to: '/tools/model-check', label: '降智检测', icon: 'beaker' as const },
   { to: '/tools/image2', label: 'image2路由', icon: 'beaker' as const },
+  { to: '/tools/uploads', label: '上传服务', icon: 'upload' as const },
   { to: '/tools/memos', label: '备忘录', icon: 'clipboard' as const }
 ]
 

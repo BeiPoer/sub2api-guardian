@@ -32,6 +32,7 @@ Guardian 把这件事自动化：**你只需为每个分组选择「价格优先
 | 回池 | 熔断渠道低频探测，健康分回升并持续一段时间后自动恢复原配置并上线 |
 | 失效处置 | 反复出现指定错误码（如 401/403）的渠道自动暂停 / 停用 / 删除，**默认关闭** |
 | 上游渠道 | 独立管理 Sub2API、New API 与其它站点，查看余额、分组、令牌、订阅并配置邮件/企微告警 |
+| 上传服务 | 通过独立 API Key 上传文件，返回可分享的 URL，支持面板上传、复制链接、删除和容量管理 |
 | 降智检测 | 辅助工具中按渠道池分组勾选 API Key 渠道及模型，使用 ModelTrace 指纹归因定期检测，默认每小时、23:00–08:00 免检；按渠道模型查看结果时间线。支持模型别名指定预期模型，疑似异常仅供参考，不自动干预调度 |
 
 所有对 sub2api 的写操作都会**先记录基线**（接管前的 `priority` / `load_factor` /
@@ -116,6 +117,36 @@ G1/G2 使用共享倍率源时，两端需要运行同一协议版本；纯 API 
 
 企微通知参考 [push-server](https://github.com/qingzhou-dev/push-server) 对企业微信 API 的实现，Guardian 直接调用官方接口：
 在渠道汇总或详情页打开「企微设置」，填写企业 ID、应用 AgentId、应用 Secret 和企微成员 ID（或 `@all`）。
+
+### 上传服务
+
+打开「辅助工具 → 上传服务」，点击「生成 API Key」，将仅显示一次的密钥保存到调用方的环境变量 `UPLOAD_API_KEY`。同一时间只有一个有效密钥，重置后需更新调用方。撤销密钥可关闭外部上传。登录面板后可直接上传和管理文件。
+
+调用 `POST /api/upload`，使用 Bearer 鉴权和 `multipart/form-data`。每次只提交一个名为 `file` 的非空文件。以下命令适用于 Bash。
+
+```bash
+curl "https://guardian.example.com/api/upload" \
+  -H "Authorization: Bearer $UPLOAD_API_KEY" \
+  -F "file=@./example.png"
+```
+
+成功返回 HTTP 201，调用方读取顶层的 `url` 字段即可。示例响应如下。
+
+```json
+{
+  "url": "https://guardian.example.com/uploads/SZ2STDRDPZSS76DMZSVX7BGM4Q",
+  "id": "SZ2STDRDPZSS76DMZSVX7BGM4Q",
+  "name": "example.png",
+  "size": 12345,
+  "content_type": "image/png",
+  "created_at": "2026-12-15T10:30:00+08:00"
+}
+```
+
+- **访问权限**　任何持有链接的人都可通过 GET 或 HEAD 访问，链接保留到文件被删除。重置和撤销密钥不影响已有链接。PNG、JPEG、GIF、WebP 可直接显示，其他内容按附件下载。
+- **存储**　文件位于 Guardian 数据目录的 `uploads/` 子目录，备份时需同时保存该目录与 SQLite 数据库。默认单文件上限 20 MiB，总容量 2 GiB，可在「存储设置」调整。容量不足时不会自动删除旧文件。
+- **反向代理**　建议用 HTTPS，保留 `Authorization`、`Host` 和正确的 `X-Forwarded-Proto`，请求体上限需略大于单文件上限。默认链接跟随请求地址，也可将「文件访问地址」设为 `https://files.example.com`，并把该域名的 `/uploads/` 转发到 Guardian。
+- **调用错误**　错误消息在 JSON 的 `error` 字段中。400 表示文件或表单无效，401 表示密钥无效，413 表示文件超限，415 表示请求格式错误，429 表示已有 4 个并发上传，507 表示总容量不足。
 
 ### image2 路由
 

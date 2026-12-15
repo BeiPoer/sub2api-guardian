@@ -2,6 +2,30 @@
 
 export type Strategy = 'price' | 'speed' | 'balanced'
 
+export interface UploadSettings {
+  public_url: string
+  max_file_mib: number
+  quota_mib: number
+}
+
+export interface UploadedFile {
+  id: string
+  name: string
+  size: number
+  content_type: string
+  created_at: string
+}
+
+export interface UploadPage {
+  settings: UploadSettings
+  has_key: boolean
+  used_bytes: number
+  items: UploadedFile[]
+  total: number
+  page: number
+  page_size: number
+}
+
 export interface Image2Settings {
   image_domain: string
   retention_hours: number

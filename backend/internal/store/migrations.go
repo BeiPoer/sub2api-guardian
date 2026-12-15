@@ -26,6 +26,13 @@ var schemaStatements = []string{
 	`PRAGMA busy_timeout=5000`,
 	// upstream_channels 的外键只作用于新增表；开启外键不会改变现有缓存表的行为。
 	`PRAGMA foreign_keys=ON`,
+	`CREATE TABLE IF NOT EXISTS uploaded_files (
+		id TEXT PRIMARY KEY,
+		name TEXT NOT NULL,
+		size INTEGER NOT NULL,
+		content_type TEXT NOT NULL,
+		created_at TEXT NOT NULL
+	)`,
 	`CREATE TABLE IF NOT EXISTS model_check_runs (
 		id INTEGER PRIMARY KEY AUTOINCREMENT,
 		account_id INTEGER NOT NULL,
