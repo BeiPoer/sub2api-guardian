@@ -24,17 +24,18 @@ var errSchedulePaused = errors.New("进入免检时段或检测配置已停用�
 var errInsufficientNumbers = errors.New("有效数字不足")
 
 type Manager struct {
-	store     *store.Store
-	client    *upstream.Client
-	http      *http.Client
-	waitRetry func(context.Context, time.Duration) error
-	ctx       context.Context
-	cancel    context.CancelFunc
-	mu        sync.Mutex
-	running   map[targetKey]store.ModelCheckTarget
-	started   bool
-	closed    bool
-	wg        sync.WaitGroup
+	store      *store.Store
+	client     *upstream.Client
+	http       *http.Client
+	modelTrace *modelTraceClient
+	waitRetry  func(context.Context, time.Duration) error
+	ctx        context.Context
+	cancel     context.CancelFunc
+	mu         sync.Mutex
+	running    map[targetKey]store.ModelCheckTarget
+	started    bool
+	closed     bool
+	wg         sync.WaitGroup
 }
 
 type targetKey struct {
@@ -44,10 +45,22 @@ type targetKey struct {
 
 func New(st *store.Store, client *upstream.Client) *Manager {
 	ctx, cancel := context.WithCancel(context.Background())
-	return &Manager{store: st, client: client, ctx: ctx, cancel: cancel, waitRetry: waitForRetry, running: make(map[targetKey]store.ModelCheckTarget), http: &http.Client{
+	return &Manager{store: st, client: client, modelTrace: newModelTraceClient(), ctx: ctx, cancel: cancel, waitRetry: waitForRetry, running: make(map[targetKey]store.ModelCheckTarget), http: &http.Client{
 		Timeout:       10 * time.Minute,
 		CheckRedirect: func(_ *http.Request, _ []*http.Request) error { return http.ErrUseLastResponse },
 	}}
+}
+
+// Models returns the standalone service's current library when configured.
+// A temporary service outage falls back to the bundled list so the settings
+// page remains usable and existing configurations are not hidden.
+func (m *Manager) Models(ctx context.Context) []string {
+	if m.modelTrace != nil {
+		if models, err := m.modelTrace.models(ctx); err == nil && len(models) > 0 {
+			return models
+		}
+	}
+	return Models()
 }
 
 func (m *Manager) Start() {
@@ -301,12 +314,24 @@ func (m *Manager) run(target store.ModelCheckTarget, scheduled bool) error {
 	if account.Platform == "anthropic" || strings.HasPrefix(target.Model, "claude-") || strings.HasPrefix(target.ExpectedModel, "claude-") {
 		protocol = "messages"
 	}
+	var serviceChallenges []modelTraceChallenge
+	if err == nil && m.modelTrace != nil {
+		err = m.retryRequest(ctx, &run, scheduled, "读取 ModelTrace 挑战", func() error {
+			var challengeErr error
+			serviceChallenges, challengeErr = m.modelTrace.challenges(ctx)
+			return challengeErr
+		})
+	}
 	lengths := rand.Perm(41)[:3]
 	var outputs [][]int
 	var insufficientMessages []string
 	for i := 0; i < 3 && err == nil; i++ {
 		count := 292 + lengths[i]
 		prompt := challenge(count)
+		if len(serviceChallenges) == 3 {
+			prompt = serviceChallenges[i].Prompt
+			count = serviceChallenges[i].ExpectedCount
+		}
 		var output string
 		var numbers []int
 		var status int
@@ -368,10 +393,31 @@ func (m *Manager) run(target store.ModelCheckTarget, scheduled bool) error {
 		run.Status = "inconclusive"
 		run.Message = "未获得三份有效数字序列，无法判断\n" + strings.Join(insufficientMessages, "\n")
 	default:
-		run.Candidates = analyze(outputs)
-		run.Prediction = run.Candidates[0].Model
-		run.Probability = run.Candidates[0].Probability
-		run.Status, run.Message = classify(target.ExpectedModel, run.Candidates)
+		if m.modelTrace != nil {
+			result, analyzeErr := m.modelTrace.analyze(ctx, outputs)
+			if analyzeErr != nil {
+				run.Status, run.Message = "error", analyzeErr.Error()
+			} else {
+				run.BankVersion = result.Bank.BuiltAt
+				run.AttributionDecision = result.Decision
+				run.UnknownProbability = result.UnknownProbability
+				run.RunnerUpCandidate = result.RunnerUpCandidate
+				run.RunnerUpProbability = result.RunnerUpProbability
+				run.Candidates = make([]store.ModelCheckCandidate, 0, len(result.Results))
+				for _, item := range result.Results {
+					run.Candidates = append(run.Candidates, store.ModelCheckCandidate{Model: item.Model, Probability: item.Probability})
+				}
+				if len(run.Candidates) > 0 {
+					run.Prediction, run.Probability = run.Candidates[0].Model, run.Candidates[0].Probability
+				}
+				run.Status, run.Message = classifyService(target.ExpectedModel, result, run.Candidates)
+			}
+		} else {
+			run.Candidates = analyze(outputs)
+			run.Prediction = run.Candidates[0].Model
+			run.Probability = run.Candidates[0].Probability
+			run.Status, run.Message = classify(target.ExpectedModel, run.Candidates)
+		}
 	}
 	finished := time.Now().UTC()
 	run.FinishedAt = &finished
@@ -473,4 +519,20 @@ func classify(expected string, candidates []store.ModelCheckCandidate) (string, 
 		}
 	}
 	return "unverified", "本次候选结果未包含预期模型，仅展示归因，不判断是否符合预期"
+}
+
+func classifyService(expected string, result modelTraceAnalyzeResponse, candidates []store.ModelCheckCandidate) (string, string) {
+	if expected == "" {
+		return "unverified", "未指定库内预期模型，仅展示候选归因，不判断降智"
+	}
+	if result.AcceptedModel == "" {
+		if result.RejectReason != "" {
+			return "inconclusive", "ModelTrace 拒绝归因：" + result.RejectReason
+		}
+		return "inconclusive", "ModelTrace 未达到可靠归因条件，证据不足，建议复测"
+	}
+	if result.AcceptedModel == expected {
+		return "consistent", "ModelTrace 已接受预期模型归因，指纹与预期一致（仅供参考）"
+	}
+	return "suspected", fmt.Sprintf("ModelTrace 归因结果为 %s，与预期模型 %s 不同；疑似与预期不符，建议复测", result.AcceptedModel, expected)
 }

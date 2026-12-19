@@ -371,6 +371,15 @@ docker compose up -d --build
 docker compose logs -f guardian
 ```
 
+Compose 会同时构建并启动独立的 `modeltrace` 服务。Guardian 默认通过内部地址调用它，ModelTrace 版本由 `MODELTRACE_REF` 控制。更新到上游新版本时，在 `.env` 修改提交号并运行下面的命令：
+
+```bash
+docker compose build modeltrace
+docker compose up -d
+```
+
+如果只需要运行 Guardian 的内嵌旧版评分器，可将 `MODELTRACE_URL` 设为空并重新创建 Guardian 容器。
+
 自定义宿主机端口：
 
 ```bash

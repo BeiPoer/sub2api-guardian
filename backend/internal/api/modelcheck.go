@@ -15,7 +15,7 @@ func (s *Server) getModelCheck(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	targets := s.modelChecks.RunningTargets()
-	writeJSON(w, http.StatusOK, map[string]any{"settings": settings, "models": modelcheck.Models(), "running": len(targets) > 0, "running_targets": targets})
+	writeJSON(w, http.StatusOK, map[string]any{"settings": settings, "models": s.modelChecks.Models(r.Context()), "running": len(targets) > 0, "running_targets": targets})
 }
 
 func (s *Server) saveModelCheck(w http.ResponseWriter, r *http.Request) {

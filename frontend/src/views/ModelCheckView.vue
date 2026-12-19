@@ -212,6 +212,11 @@
             <details v-if="run.status !== 'running'" :open="run.id === selectedRunID" class="mt-2 text-xs text-gray-500">
               <summary class="cursor-pointer">查看检测详情</summary>
               <p class="mt-2">有效回答 {{ run.valid_outputs }}/3 · 提取数字数量 {{ run.number_counts.join(' / ') || '无' }} · 指纹库 {{ run.bank_version }}</p>
+              <div v-if="run.attribution_decision" class="mt-2 space-y-1 rounded-md bg-gray-50 p-2 dark:bg-dark-900/50">
+                <p>归因决策：<strong>{{ run.attribution_decision === 'accept' ? '接受' : run.attribution_decision === 'reject' ? '拒绝' : run.attribution_decision }}</strong></p>
+                <p v-if="run.unknown_probability !== undefined">未知模型概率：<strong>{{ percent(run.unknown_probability) }}</strong></p>
+                <p v-if="run.runner_up_candidate">第二候选：<strong class="break-all">{{ run.runner_up_candidate }}</strong><span v-if="run.runner_up_probability !== undefined"> · {{ percent(run.runner_up_probability) }}</span></p>
+              </div>
               <ul v-if="run.candidates.length" class="mt-2 space-y-1"><li v-for="candidate in run.candidates.slice(0, 5)" :key="candidate.model">{{ candidate.model }}：{{ percent(candidate.probability) }}</li></ul>
             </details>
           </li>

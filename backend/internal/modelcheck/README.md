@@ -1,6 +1,8 @@
 # ModelTrace 指纹检测
 
-算法、挑战提示词和 `bank.json` 来源于 [xqy2006/ModelTrace](https://github.com/xqy2006/ModelTrace)，固定版本 `6cd4a8ff0f3f4e49d6d6969dd2fbadfa1569fde2`。原始 MIT 许可保留在 `MODELTRACE-LICENSE`。Go 实现不需要 Python、NumPy 或独立检测服务。
+默认 Docker Compose 部署会启动独立的 ModelTrace 服务，并通过 `MODELTRACE_URL` 调用其挑战生成与 v6 归因 API。Compose 默认构建上游提交 `09a0ae5009d943aa6cb5dd3c914b83b7e70826ac`，更新时修改 `.env` 中的 `MODELTRACE_REF` 后重新执行 `docker compose build modeltrace && docker compose up -d` 即可。原始 MIT 许可保留在 `MODELTRACE-LICENSE`。
+
+未设置 `MODELTRACE_URL` 时，Guardian 继续使用内嵌的旧版 Go 评分器，方便本地开发和离线测试。配置了该地址后，挑战提示词、指纹库和 v6 开集拒绝归因均由 ModelTrace 服务负责，Guardian 只保存脱敏后的候选和决策字段。
 
 `testdata/reference.json` 由该版本的 `static/fingerprint-core.js` 和 `data/unified_bank.json` 生成，包含三组输入数字序列及完整候选概率，用于校验 Go 移植结果（容差 `1e-10`）。更新指纹库时需同时更新对照数据并运行测试。
 

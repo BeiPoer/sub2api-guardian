@@ -917,6 +917,10 @@ export interface ModelCheckRun extends ModelCheckTarget {
   number_counts: number[]
   candidates: { model: string; probability: number }[]
   bank_version: string
+  attribution_decision?: string
+  unknown_probability?: number
+  runner_up_candidate?: string
+  runner_up_probability?: number
 }
 
 export interface ModelCheckView {

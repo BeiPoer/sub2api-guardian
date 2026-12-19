@@ -30,17 +30,21 @@ type ModelCheckCandidate struct {
 type ModelCheckRun struct {
 	ID int64 `json:"id"`
 	ModelCheckTarget
-	AccountName  string                `json:"account_name"`
-	StartedAt    time.Time             `json:"started_at"`
-	FinishedAt   *time.Time            `json:"finished_at,omitempty"`
-	Status       string                `json:"status"`
-	Message      string                `json:"message"`
-	Prediction   string                `json:"prediction"`
-	Probability  float64               `json:"probability"`
-	ValidOutputs int                   `json:"valid_outputs"`
-	NumberCounts []int                 `json:"number_counts"`
-	Candidates   []ModelCheckCandidate `json:"candidates"`
-	BankVersion  string                `json:"bank_version"`
+	AccountName         string                `json:"account_name"`
+	StartedAt           time.Time             `json:"started_at"`
+	FinishedAt          *time.Time            `json:"finished_at,omitempty"`
+	Status              string                `json:"status"`
+	Message             string                `json:"message"`
+	Prediction          string                `json:"prediction"`
+	Probability         float64               `json:"probability"`
+	ValidOutputs        int                   `json:"valid_outputs"`
+	NumberCounts        []int                 `json:"number_counts"`
+	Candidates          []ModelCheckCandidate `json:"candidates"`
+	BankVersion         string                `json:"bank_version"`
+	AttributionDecision string                `json:"attribution_decision,omitempty"`
+	UnknownProbability  float64               `json:"unknown_probability,omitempty"`
+	RunnerUpCandidate   string                `json:"runner_up_candidate,omitempty"`
+	RunnerUpProbability float64               `json:"runner_up_probability,omitempty"`
 }
 
 type ModelCheckTimeline struct {
