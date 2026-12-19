@@ -165,6 +165,61 @@ func periodicTestInput() PeriodicSaveInput {
 	}
 }
 
+func TestPeriodicSourcesIndependent(t *testing.T) {
+	st := openReportStore(t)
+	manager := New(st, upstream.New("", "", time.Second))
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		data := map[string]any{"items": []any{}, "pages": 1}
+		if r.URL.Path == "/api/v1/admin/usage/stats" {
+			data = map[string]any{"total_actual_cost": 42, "total_tokens": 123}
+		}
+		_ = json.NewEncoder(w).Encode(map[string]any{"code": 0, "data": data})
+	}))
+	defer server.Close()
+	catalog, err := manager.SaveSourceSettings(SourceSaveInput{
+		Name: "第二站", SourceType: store.ScheduledReportSourceSub2API, BaseURL: server.URL, Credential: "test",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	id := catalog.Items[1].ID
+	input := periodicTestInput()
+	input.Daily.RunHour = time.Now().UTC().Hour()
+	input.Weekly.Enabled = false
+	if _, err := manager.SavePeriodic(input); err != nil {
+		t.Fatal(err)
+	}
+	view, err := manager.PeriodicView(id)
+	if err != nil || view.SourceID != id || view.Weekly.Config.SourceID != id || view.Daily.Config.Enabled || view.Daily.Config.WeComTarget != "" {
+		t.Fatalf("new source defaults: %+v %v", view, err)
+	}
+	run, err := manager.RunPeriodicNow(context.Background(), store.ScheduledReportWeekly, id)
+	if err != nil || run.Status != "ok" || run.Summary.(DailyReportSummary).TotalActualCost != 42 {
+		t.Fatalf("manual run: %+v %v", run, err)
+	}
+	input.SourceID, input.Daily.WeComTarget = id, "second"
+	if _, err := manager.SavePeriodic(input); err != nil {
+		t.Fatal(err)
+	}
+	manager.runDue(context.Background())
+	manager.runDue(context.Background())
+	for _, tc := range []struct{ id, target, status string }{
+		{"global", "daily-user", "error"}, {id, "second", "ok"},
+	} {
+		view, err := manager.PeriodicView(tc.id)
+		if err != nil || view.Daily.Config.WeComTarget != tc.target || (view.Weekly.LatestRun != nil) != (tc.id == id) {
+			t.Fatalf("source %s: %+v %v", tc.id, view, err)
+		}
+		items, total, _, _, _, err := manager.PeriodicRuns(store.ScheduledReportDaily, 1, 20, tc.id)
+		if err != nil || total != 1 || len(items) != 1 || items[0].Status != tc.status {
+			t.Fatalf("history %s: %+v %v", tc.id, items, err)
+		}
+	}
+	if _, err := manager.RunPeriodicNow(context.Background(), store.ScheduledReportDaily, "missing"); err == nil {
+		t.Fatal("unknown source accepted")
+	}
+}
+
 func TestAllReportsUseEffectiveNotificationTarget(t *testing.T) {
 	for _, reportType := range []store.ScheduledReportType{store.ScheduledReportChannelUsage, store.ScheduledReportDaily, store.ScheduledReportWeekly} {
 		t.Run(string(reportType), func(t *testing.T) {

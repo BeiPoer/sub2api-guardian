@@ -21,26 +21,50 @@ func periodicTitle(reportType store.ScheduledReportType) string {
 	return "每日报告"
 }
 
-func (m *Manager) periodicReports() ([2]store.ScheduledReport, error) {
+// 旧客户端没有指定源站时，默认选择最近保存的日报所属源站。
+func (m *Manager) periodicSourceID(ids []string) (string, error) {
+	var id string
+	if len(ids) > 0 {
+		id = strings.TrimSpace(ids[0])
+	}
+	if id == "" {
+		report, exists, err := m.store.ScheduledReport(store.ScheduledReportDaily)
+		if err != nil {
+			return "", err
+		}
+		if exists {
+			catalog, _, err := m.store.ScheduledReportSources()
+			if err != nil {
+				return "", err
+			}
+			if report.SourceID == store.ScheduledReportGlobalSourceID || sourceIndex(catalog, report.SourceID) >= 0 {
+				return report.SourceID, nil
+			}
+		}
+	}
+	return m.validateSourceID(id)
+}
+
+func (m *Manager) periodicReports(sourceIDs ...string) ([2]store.ScheduledReport, error) {
 	var reports [2]store.ScheduledReport
+	sourceID, err := m.periodicSourceID(sourceIDs)
+	if err != nil {
+		return reports, err
+	}
 	for i, reportType := range []store.ScheduledReportType{store.ScheduledReportDaily, store.ScheduledReportWeekly} {
-		report, exists, err := m.store.ScheduledReport(reportType)
+		report, exists, err := m.store.ScheduledReportForSource(reportType, sourceID)
 		if err != nil {
 			return reports, err
 		}
 		if !exists {
 			report = defaultDailyReport()
+			report.SourceID = sourceID
 			if reportType == store.ScheduledReportWeekly {
-				config, err := decodeDailyStoredConfig(reports[0].ConfigJSON)
-				if err != nil {
-					return reports, err
-				}
 				report.Type = reportType
 				report.IntervalMinutes = 7 * 24 * 60
 				report.StartHour, report.EndHour = 9, 9
 				report.Timezone = reports[0].Timezone
-				raw, _ := json.Marshal(storedDailyConfig{SourceID: config.SourceID, Weekday: 1})
-				report.ConfigJSON = string(raw)
+				report.ConfigJSON = `{"weekday":1}`
 			}
 		}
 		reports[i] = report
@@ -48,10 +72,10 @@ func (m *Manager) periodicReports() ([2]store.ScheduledReport, error) {
 	return reports, nil
 }
 
-func (m *Manager) PeriodicView() (PeriodicView, error) {
+func (m *Manager) PeriodicView(sourceIDs ...string) (PeriodicView, error) {
 	m.configMu.Lock()
 	defer m.configMu.Unlock()
-	reports, err := m.periodicReports()
+	reports, err := m.periodicReports(sourceIDs...)
 	if err != nil {
 		return PeriodicView{}, err
 	}
@@ -74,31 +98,43 @@ func (m *Manager) SavePeriodic(input PeriodicSaveInput) (PeriodicView, error) {
 	if err := m.savePeriodic(input); err != nil {
 		return PeriodicView{}, err
 	}
-	return m.PeriodicView()
+	return m.PeriodicView(input.SourceID)
 }
 
 func (m *Manager) savePeriodic(input PeriodicSaveInput) error {
 	m.configMu.Lock()
 	defer m.configMu.Unlock()
-	reports, err := m.periodicReports()
+	reports, err := m.periodicReports(input.SourceID)
 	if err != nil {
 		return err
 	}
-	return m.savePeriodicReports(reports, input.SourceID, [2]PeriodicScheduleInput{input.Daily, input.Weekly})
+	return m.savePeriodicReports(reports, [2]PeriodicScheduleInput{input.Daily, input.Weekly})
 }
 
 func (m *Manager) saveLegacyDaily(input DailySaveInput) error {
 	m.configMu.Lock()
 	defer m.configMu.Unlock()
-	reports, err := m.periodicReports()
+	reports, err := m.periodicReports(input.SourceID)
 	if err != nil {
 		return err
 	}
+	// 兼容旧日报接口首次切换时保留计划字段，不复制其他源站的企微应用凭据。
+	inherit := reports[0].ID == 0 && reports[1].ID == 0 && input.SourceID != ""
+	previous := reports
+	if inherit {
+		previous, err = m.periodicReports()
+		if err != nil {
+			return err
+		}
+	}
 	var schedules [2]PeriodicScheduleInput
-	for i, report := range reports {
+	for i, report := range previous {
 		config, err := decodeDailyStoredConfig(report.ConfigJSON)
 		if err != nil {
 			return err
+		}
+		if inherit {
+			config.CustomWeCom = nil
 		}
 		schedules[i] = PeriodicScheduleInput{
 			Enabled: report.Enabled, RunHour: report.StartHour, Timezone: report.Timezone,
@@ -109,25 +145,14 @@ func (m *Manager) saveLegacyDaily(input DailySaveInput) error {
 	if input.WeComTarget != nil {
 		schedules[0].WeComTarget = *input.WeComTarget
 	}
-	if reports[1].ID == 0 {
+	if previous[1].ID == 0 {
 		schedules[1].Timezone = input.Timezone
 	}
-	return m.savePeriodicReports(reports, input.SourceID, schedules)
+	return m.savePeriodicReports(reports, schedules)
 }
 
-func (m *Manager) savePeriodicReports(reports [2]store.ScheduledReport, sourceID string, schedules [2]PeriodicScheduleInput) error {
+func (m *Manager) savePeriodicReports(reports [2]store.ScheduledReport, schedules [2]PeriodicScheduleInput) error {
 	if _, err := m.notificationSettings(); err != nil {
-		return err
-	}
-	if strings.TrimSpace(sourceID) == "" {
-		config, err := decodeDailyStoredConfig(reports[0].ConfigJSON)
-		if err != nil {
-			return err
-		}
-		sourceID = config.SourceID
-	}
-	sourceID, err := m.validateSourceID(sourceID)
-	if err != nil {
 		return err
 	}
 	for i, schedule := range schedules {
@@ -153,7 +178,7 @@ func (m *Manager) savePeriodicReports(reports [2]store.ScheduledReport, sourceID
 		}
 		raw, err := json.Marshal(storedDailyConfig{
 			CustomWeCom: custom,
-			SourceID:    sourceID, WeComTarget: strings.TrimSpace(schedule.WeComTarget), Weekday: schedule.Weekday,
+			WeComTarget: strings.TrimSpace(schedule.WeComTarget), Weekday: schedule.Weekday,
 		})
 		if err != nil {
 			return err
@@ -166,14 +191,18 @@ func (m *Manager) savePeriodicReports(reports [2]store.ScheduledReport, sourceID
 	return m.store.SaveScheduledReportConfigs(reports[:]...)
 }
 
-func (m *Manager) PeriodicRuns(reportType store.ScheduledReportType, page, pageSize int) ([]store.ScheduledReportRun, int64, int, int, int, error) {
+func (m *Manager) PeriodicRuns(reportType store.ScheduledReportType, page, pageSize int, sourceIDs ...string) ([]store.ScheduledReportRun, int64, int, int, int, error) {
 	if !isPeriodicType(reportType) {
 		return nil, 0, 0, 0, 0, invalid("周期报告类型必须是 daily 或 weekly")
 	}
-	return m.runsFor(reportType, page, pageSize)
+	sourceID, err := m.periodicSourceID(sourceIDs)
+	if err != nil {
+		return nil, 0, 0, 0, 0, err
+	}
+	return m.runsFor(reportType, sourceID, page, pageSize)
 }
 
-func (m *Manager) RunPeriodicNow(ctx context.Context, reportType store.ScheduledReportType) (store.ScheduledReportRun, error) {
+func (m *Manager) RunPeriodicNow(ctx context.Context, reportType store.ScheduledReportType, sourceIDs ...string) (store.ScheduledReportRun, error) {
 	if !isPeriodicType(reportType) {
 		return store.ScheduledReportRun{}, invalid("周期报告类型必须是 daily 或 weekly")
 	}
@@ -181,17 +210,17 @@ func (m *Manager) RunPeriodicNow(ctx context.Context, reportType store.Scheduled
 		return store.ScheduledReportRun{}, ErrAlreadyRunning
 	}
 	defer m.runMu.Unlock()
-	report, err := m.ensurePeriodicReport(reportType)
+	report, err := m.ensurePeriodicReport(reportType, sourceIDs...)
 	if err != nil {
 		return store.ScheduledReportRun{}, err
 	}
 	return m.executeDaily(ctx, report)
 }
 
-func (m *Manager) ensurePeriodicReport(reportType store.ScheduledReportType) (store.ScheduledReport, error) {
+func (m *Manager) ensurePeriodicReport(reportType store.ScheduledReportType, sourceIDs ...string) (store.ScheduledReport, error) {
 	m.configMu.Lock()
 	defer m.configMu.Unlock()
-	reports, err := m.periodicReports()
+	reports, err := m.periodicReports(sourceIDs...)
 	if err != nil {
 		return store.ScheduledReport{}, err
 	}
@@ -200,7 +229,10 @@ func (m *Manager) ensurePeriodicReport(reportType store.ScheduledReportType) (st
 			return store.ScheduledReport{}, err
 		}
 	}
-	report, _, err := m.store.ScheduledReport(reportType)
+	report, exists, err := m.store.ScheduledReportForSource(reportType, reports[0].SourceID)
+	if err == nil && !exists {
+		return store.ScheduledReport{}, store.ErrScheduledReportNotFound
+	}
 	return report, err
 }
 

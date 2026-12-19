@@ -136,8 +136,8 @@ func (s *Server) getDailyReport(w http.ResponseWriter, _ *http.Request) {
 	writeJSON(w, http.StatusOK, view)
 }
 
-func (s *Server) getPeriodicReport(w http.ResponseWriter, _ *http.Request) {
-	view, err := s.scheduledReports.PeriodicView()
+func (s *Server) getPeriodicReport(w http.ResponseWriter, r *http.Request) {
+	view, err := s.scheduledReports.PeriodicView(r.URL.Query().Get("source_id"))
 	if err != nil {
 		writeReportError(w, err)
 		return
@@ -161,7 +161,7 @@ func (s *Server) savePeriodicReport(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) periodicReportRuns(w http.ResponseWriter, r *http.Request) {
 	items, total, page, pageSize, pages, err := s.scheduledReports.PeriodicRuns(
-		store.ScheduledReportType(r.PathValue("period")), queryInt(r, "page", 1), queryInt(r, "page_size", 20))
+		store.ScheduledReportType(r.PathValue("period")), queryInt(r, "page", 1), queryInt(r, "page_size", 20), r.URL.Query().Get("source_id"))
 	if err != nil {
 		writeReportError(w, err)
 		return
@@ -172,7 +172,7 @@ func (s *Server) periodicReportRuns(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) runPeriodicReport(w http.ResponseWriter, r *http.Request) {
-	run, err := s.scheduledReports.RunPeriodicNow(r.Context(), store.ScheduledReportType(r.PathValue("period")))
+	run, err := s.scheduledReports.RunPeriodicNow(r.Context(), store.ScheduledReportType(r.PathValue("period")), r.URL.Query().Get("source_id"))
 	if err != nil {
 		writeReportError(w, err)
 		return

@@ -31,6 +31,7 @@ func (t ScheduledReportType) Retention() time.Duration {
 
 type ScheduledReport struct {
 	ID              int64               `json:"id"`
+	SourceID        string              `json:"source_id"`
 	Type            ScheduledReportType `json:"type"`
 	Enabled         bool                `json:"enabled"`
 	IntervalMinutes int                 `json:"interval_minutes"`
@@ -71,7 +72,7 @@ func scanScheduledReport(row interface{ Scan(...any) error }) (ScheduledReport, 
 	var enabled int
 	var lastRunAt, nextRunAt sql.NullString
 	if err := row.Scan(
-		&report.ID, &report.Type, &enabled, &report.IntervalMinutes,
+		&report.ID, &report.Type, &report.SourceID, &enabled, &report.IntervalMinutes,
 		&report.StartHour, &report.EndHour, &report.Timezone, &report.ConfigJSON,
 		&lastRunAt, &report.LastStatus, &report.LastError, &nextRunAt,
 		&report.CreatedAt, &report.UpdatedAt,
@@ -88,12 +89,18 @@ func scanScheduledReport(row interface{ Scan(...any) error }) (ScheduledReport, 
 	return report, nil
 }
 
-const scheduledReportColumns = `id, type, enabled, interval_minutes, start_hour, end_hour,
+const scheduledReportColumns = `id, type, source_id, enabled, interval_minutes, start_hour, end_hour,
 	timezone, config_json, last_run_at, last_status, last_error, next_run_at, created_at, updated_at`
 
 func (s *Store) ScheduledReport(reportType ScheduledReportType) (ScheduledReport, bool, error) {
+	return s.ScheduledReportForSource(reportType, "")
+}
+
+// 未指定源站的旧接口使用最近保存的配置。运行状态更新不影响这一选择。
+func (s *Store) ScheduledReportForSource(reportType ScheduledReportType, sourceID string) (ScheduledReport, bool, error) {
 	report, err := scanScheduledReport(s.db.QueryRow(
-		`SELECT `+scheduledReportColumns+` FROM scheduled_reports WHERE type = ?`, string(reportType),
+		`SELECT `+scheduledReportColumns+` FROM scheduled_reports WHERE type = ? AND (? = '' OR source_id = ?)
+		 ORDER BY updated_at DESC, id DESC LIMIT 1`, reportType, sourceID, sourceID,
 	))
 	if errors.Is(err, sql.ErrNoRows) {
 		return ScheduledReport{}, false, nil
@@ -101,12 +108,30 @@ func (s *Store) ScheduledReport(reportType ScheduledReportType) (ScheduledReport
 	return report, err == nil, err
 }
 
+func (s *Store) EnabledPeriodicReports() ([]ScheduledReport, error) {
+	rows, err := s.db.Query(`SELECT ` + scheduledReportColumns + ` FROM scheduled_reports
+		WHERE type IN ('daily','weekly') AND enabled = 1 ORDER BY id`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var reports []ScheduledReport
+	for rows.Next() {
+		report, err := scanScheduledReport(rows)
+		if err != nil {
+			return nil, err
+		}
+		reports = append(reports, report)
+	}
+	return reports, rows.Err()
+}
+
 // SaveScheduledReportConfig updates only configuration fields and preserves runtime state.
 func (s *Store) SaveScheduledReportConfig(report ScheduledReport) (ScheduledReport, error) {
 	if err := s.SaveScheduledReportConfigs(report); err != nil {
 		return ScheduledReport{}, err
 	}
-	saved, exists, err := s.ScheduledReport(report.Type)
+	saved, exists, err := s.ScheduledReportForSource(report.Type, report.SourceID)
 	if err != nil {
 		return ScheduledReport{}, err
 	}
@@ -138,7 +163,10 @@ func validateScheduledReport(report ScheduledReport) error {
 
 // SaveScheduledReportConfigs 同时更新日报和周报，避免共享源站只更新了一半。
 func (s *Store) SaveScheduledReportConfigs(reports ...ScheduledReport) error {
-	for _, report := range reports {
+	for i, report := range reports {
+		if report.Type != ScheduledReportChannelUsage && report.SourceID == "" {
+			reports[i].SourceID = ScheduledReportGlobalSourceID
+		}
 		if err := validateScheduledReport(report); err != nil {
 			return err
 		}
@@ -150,13 +178,13 @@ func (s *Store) SaveScheduledReportConfigs(reports ...ScheduledReport) error {
 		return err
 	}
 	defer func() { _ = tx.Rollback() }()
-	now := nowString()
+	now := time.Now().UTC().Format(time.RFC3339Nano)
 	for _, report := range reports {
 		_, err = tx.Exec(`INSERT INTO scheduled_reports(
-		type, enabled, interval_minutes, start_hour, end_hour, timezone, config_json,
+		type, source_id, enabled, interval_minutes, start_hour, end_hour, timezone, config_json,
 		last_status, created_at, updated_at
-	) VALUES (?, ?, ?, ?, ?, ?, ?, 'never', ?, ?)
-	ON CONFLICT(type) DO UPDATE SET
+	) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'never', ?, ?)
+	ON CONFLICT(type, source_id) DO UPDATE SET
 		enabled = excluded.enabled,
 		interval_minutes = excluded.interval_minutes,
 		start_hour = excluded.start_hour,
@@ -164,7 +192,7 @@ func (s *Store) SaveScheduledReportConfigs(reports ...ScheduledReport) error {
 		timezone = excluded.timezone,
 		config_json = excluded.config_json,
 		updated_at = excluded.updated_at`,
-			string(report.Type), boolInt(report.Enabled), report.IntervalMinutes, report.StartHour,
+			string(report.Type), report.SourceID, boolInt(report.Enabled), report.IntervalMinutes, report.StartHour,
 			report.EndHour, report.Timezone, report.ConfigJSON, now, now)
 		if err != nil {
 			return err
@@ -176,8 +204,8 @@ func (s *Store) SaveScheduledReportConfigs(reports ...ScheduledReport) error {
 func (s *Store) UpdateScheduledReportRunState(reportID int64, lastRunAt, status, lastError, nextRunAt string) error {
 	s.mu.Lock()
 	result, err := s.db.Exec(`UPDATE scheduled_reports SET last_run_at = ?, last_status = ?,
-		last_error = ?, next_run_at = ?, updated_at = ? WHERE id = ?`,
-		nullableString(lastRunAt), status, truncate(lastError, 4000), nullableString(nextRunAt), nowString(), reportID)
+		last_error = ?, next_run_at = ? WHERE id = ?`,
+		nullableString(lastRunAt), status, truncate(lastError, 4000), nullableString(nextRunAt), reportID)
 	s.mu.Unlock()
 	if err != nil {
 		return err

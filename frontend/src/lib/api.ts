@@ -422,16 +422,16 @@ export const api = {
   runChannelUsageReport: () =>
     post<{ run: ChannelUsageReportRun }>('/api/reports/channel-usage/run', undefined, LONG_TIMEOUT_MS),
 
-  periodicReport: () => request<PeriodicReportView>('/api/reports/periodic'),
+  periodicReport: (sourceId = 'global') => request<PeriodicReportView>(`/api/reports/periodic?source_id=${encodeURIComponent(sourceId)}`),
   savePeriodicReport: (payload: PeriodicReportSaveInput) =>
     put<PeriodicReportView>('/api/reports/periodic', payload),
-  periodicReportRuns: (period: ReportPeriod, page = 1, pageSize = 20) =>
+  periodicReportRuns: (period: ReportPeriod, page = 1, pageSize = 20, sourceId = 'global') =>
     request<{ items: DailyReportRun[]; total: number; page: number; page_size: number; pages: number }>(
-      `/api/reports/periodic/${period}/runs?page=${page}&page_size=${pageSize}`
+      `/api/reports/periodic/${period}/runs?page=${page}&page_size=${pageSize}&source_id=${encodeURIComponent(sourceId)}`
     ),
-  runPeriodicReport: (period: ReportPeriod) =>
+  runPeriodicReport: (period: ReportPeriod, sourceId = 'global') =>
     post<{ run: DailyReportRun }>(
-      `/api/reports/periodic/${period}/run`,
+      `/api/reports/periodic/${period}/run?source_id=${encodeURIComponent(sourceId)}`,
       undefined,
       period === 'weekly' ? 22 * 60_000 : LONG_TIMEOUT_MS
     ),

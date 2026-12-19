@@ -211,15 +211,15 @@ func (m *Manager) SaveNotificationSettings(input NotificationSaveInput) (Notific
 }
 
 func (m *Manager) Runs(page, pageSize int) ([]store.ScheduledReportRun, int64, int, int, int, error) {
-	return m.runsFor(store.ScheduledReportChannelUsage, page, pageSize)
+	return m.runsFor(store.ScheduledReportChannelUsage, "", page, pageSize)
 }
 
 func (m *Manager) DailyRuns(page, pageSize int) ([]store.ScheduledReportRun, int64, int, int, int, error) {
-	return m.runsFor(store.ScheduledReportDaily, page, pageSize)
+	return m.runsFor(store.ScheduledReportDaily, "", page, pageSize)
 }
 
-func (m *Manager) runsFor(reportType store.ScheduledReportType, page, pageSize int) ([]store.ScheduledReportRun, int64, int, int, int, error) {
-	report, exists, err := m.store.ScheduledReport(reportType)
+func (m *Manager) runsFor(reportType store.ScheduledReportType, sourceID string, page, pageSize int) ([]store.ScheduledReportRun, int64, int, int, int, error) {
+	report, exists, err := m.store.ScheduledReportForSource(reportType, sourceID)
 	if err != nil {
 		return nil, 0, 0, 0, 0, err
 	}
@@ -287,8 +287,7 @@ func (m *Manager) TestNotification(ctx context.Context) (string, error) {
 
 func (m *Manager) runDue(ctx context.Context) {
 	m.runChannelUsageDue(ctx)
-	m.runPeriodicDue(ctx, store.ScheduledReportDaily)
-	m.runPeriodicDue(ctx, store.ScheduledReportWeekly)
+	m.runPeriodicDue(ctx)
 }
 
 func (m *Manager) runChannelUsageDue(ctx context.Context) {
@@ -322,24 +321,25 @@ func (m *Manager) runChannelUsageDue(ctx context.Context) {
 	_, _ = m.execute(ctx, report, config)
 }
 
-func (m *Manager) runPeriodicDue(ctx context.Context, reportType store.ScheduledReportType) {
+func (m *Manager) runPeriodicDue(ctx context.Context) {
 	if !m.runMu.TryLock() {
 		return
 	}
 	defer m.runMu.Unlock()
-	report, exists, err := m.store.ScheduledReport(reportType)
-	if err != nil || !exists || !report.Enabled {
-		return
-	}
-	config, err := decodeDailyStoredConfig(report.ConfigJSON)
+	reports, err := m.store.EnabledPeriodicReports()
 	if err != nil {
 		return
 	}
 	now := time.Now()
-	if next := nextPeriodicRun(report, config, now); next.IsZero() || !next.Equal(now) {
-		return
+	for _, report := range reports {
+		config, err := decodeDailyStoredConfig(report.ConfigJSON)
+		if err != nil {
+			continue
+		}
+		if next := nextPeriodicRun(report, config, now); next.Equal(now) {
+			_, _ = m.executeDaily(ctx, report)
+		}
 	}
-	_, _ = m.executeDaily(ctx, report)
 }
 
 func (m *Manager) execute(ctx context.Context, report store.ScheduledReport, config storedConfig) (store.ScheduledReportRun, error) {
@@ -430,7 +430,7 @@ func (m *Manager) executeDaily(ctx context.Context, report store.ScheduledReport
 	}
 	notificationSettings, notificationErr := m.reportNotificationSettings(config.WeComTarget, config.CustomWeCom)
 
-	source, queryErr := m.resolveSource(config.SourceID)
+	source, queryErr := m.resolveSource(report.SourceID)
 	var stats upstream.DailyReportStats
 	if queryErr == nil {
 		queryTimeout := 3 * time.Minute
@@ -588,7 +588,7 @@ func (m *Manager) dailyViewFor(report store.ScheduledReport) (DailyView, error) 
 			latest = &items[0]
 		}
 	}
-	source, sources, err := m.sourceView(config.SourceID)
+	source, sources, err := m.sourceView(report.SourceID)
 	if err != nil {
 		return DailyView{}, err
 	}

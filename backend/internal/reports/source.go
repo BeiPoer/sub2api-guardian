@@ -116,6 +116,8 @@ func (m *Manager) SaveSourceSettings(input SourceSaveInput) (SourceCatalogConfig
 }
 
 func (m *Manager) DeleteSourceSettings(id string) (SourceCatalogConfig, error) {
+	m.configMu.Lock()
+	defer m.configMu.Unlock()
 	id = strings.TrimSpace(id)
 	if id == "" || id == store.ScheduledReportGlobalSourceID {
 		return SourceCatalogConfig{}, invalid("全局源站不能删除")
@@ -305,16 +307,10 @@ func (m *Manager) sourceUsedBy(sourceID string, catalog store.ScheduledReportSou
 		}
 	}
 	for _, reportType := range []store.ScheduledReportType{store.ScheduledReportDaily, store.ScheduledReportWeekly} {
-		if report, exists, err := m.store.ScheduledReport(reportType); err != nil {
+		if report, exists, err := m.store.ScheduledReportForSource(reportType, sourceID); err != nil {
 			return nil, err
-		} else if exists {
-			config, err := decodeDailyStoredConfig(report.ConfigJSON)
-			if err != nil {
-				return nil, err
-			}
-			if effectiveSourceID(config.SourceID, catalog) == sourceID {
-				usedBy = append(usedBy, periodicTitle(reportType))
-			}
+		} else if exists && report.Enabled {
+			usedBy = append(usedBy, periodicTitle(reportType))
 		}
 	}
 	return usedBy, nil

@@ -12,13 +12,13 @@
 
       <section class="border-b border-gray-200 pb-6 dark:border-dark-700">
         <div class="mb-4 flex flex-wrap items-center justify-between gap-3">
-          <h3 class="text-base font-semibold text-gray-900 dark:text-white">共享源站</h3>
+          <h3 class="text-base font-semibold text-gray-900 dark:text-white">报告源站</h3>
           <RouterLink to="/reports/source" class="btn btn-secondary btn-sm"><Icon name="globe" size="sm" />源站配置</RouterLink>
         </div>
         <div class="flex flex-wrap items-end gap-4">
           <label class="block w-full max-w-xl">
-            <span class="input-label">日报与周报源站</span>
-            <select v-model="draft.source_id" class="input" :disabled="saving">
+            <span class="input-label">当前报告源站（各源站独立保存）</span>
+            <select :value="draft.source_id" @change="switchSource" class="input" :disabled="busy">
               <option v-for="item in view?.sources" :key="item.id" :value="item.id">{{ item.name }} · {{ item.type === 'newapi' ? 'New API' : 'Sub2API' }}</option>
             </select>
           </label>
@@ -204,8 +204,34 @@ const stats = computed(() => {
   ]
 })
 
+async function switchSource(event: Event) {
+  const select = event.target as HTMLSelectElement
+  const sourceId = select.value
+  select.value = draft.value.source_id
+  if (sourceId === draft.value.source_id || busy.value) return
+  const saved = view.value!
+  const changed = periods.some(({ value }) =>
+    JSON.stringify(draft.value[value]) !== JSON.stringify(scheduleInput(saved[value].config)))
+  if (changed && !window.confirm('当前源站的修改尚未保存，确定放弃修改并切换源站吗？')) return
+  loading.value = true
+  error.value = ''
+  try {
+    const [report, daily, weekly] = await Promise.all([
+      api.periodicReport(sourceId),
+      api.periodicReportRuns('daily', 1, pageSize, sourceId),
+      api.periodicReportRuns('weekly', 1, pageSize, sourceId)
+    ])
+    histories.value = { daily, weekly }
+    applyView(report)
+  } catch (err) {
+    error.value = (err as Error).message
+  } finally {
+    loading.value = false
+  }
+}
+
 function scheduleInput(schedule: PeriodicScheduleInput): PeriodicScheduleInput {
-  return { enabled: schedule.enabled, run_hour: Number(schedule.run_hour), timezone: schedule.timezone, wecom_target: schedule.wecom_target, custom_wecom: schedule.custom_wecom, ...(schedule.weekday === undefined ? {} : { weekday: Number(schedule.weekday) }) }
+  return { enabled: schedule.enabled, run_hour: Number(schedule.run_hour), timezone: schedule.timezone, wecom_target: schedule.wecom_target, custom_wecom: schedule.custom_wecom && { ...schedule.custom_wecom }, ...(schedule.weekday === undefined ? {} : { weekday: Number(schedule.weekday) }) }
 }
 
 function applyView(report: PeriodicReportView) {
@@ -215,7 +241,7 @@ function applyView(report: PeriodicReportView) {
 
 onMounted(async () => {
   try {
-    applyView(await api.periodicReport())
+    applyView(await api.periodicReport(draft.value.source_id))
     await Promise.all(periods.map(period => loadRuns(period.value, 1)))
   } catch (err) {
     error.value = (err as Error).message
@@ -225,7 +251,9 @@ onMounted(async () => {
 })
 
 async function loadRuns(period: ReportPeriod, page: number) {
-  histories.value[period] = await api.periodicReportRuns(period, page, pageSize)
+  const sourceId = draft.value.source_id
+  const result = await api.periodicReportRuns(period, page, pageSize, sourceId)
+  if (sourceId === draft.value.source_id) histories.value[period] = result
 }
 
 async function changePage(page: number) {
@@ -237,7 +265,7 @@ async function refreshHistory() {
   error.value = ''
   const period = active.value
   try {
-    const [report] = await Promise.all([api.periodicReport(), loadRuns(period, histories.value[period].page)])
+    const [report] = await Promise.all([api.periodicReport(draft.value.source_id), loadRuns(period, histories.value[period].page)])
     view.value = report
   } catch (err) {
     error.value = (err as Error).message
@@ -265,14 +293,14 @@ async function runNow() {
   running.value = true
   error.value = ''
   try {
-    const { run } = await api.runPeriodicReport(period)
+    const { run } = await api.runPeriodicReport(period, draft.value.source_id)
     ui.notify(run.status === 'error' ? 'error' : run.notification_status === 'failed' ? 'warning' : 'success', run.message)
   } catch (err) {
     error.value = (err as Error).message
     ui.notify('error', error.value)
   } finally {
     try {
-      const [report] = await Promise.all([api.periodicReport(), loadRuns(period, 1)])
+      const [report] = await Promise.all([api.periodicReport(draft.value.source_id), loadRuns(period, 1)])
       view.value = report
     } catch (err) { error.value = (err as Error).message }
     running.value = false

@@ -18,7 +18,7 @@ const (
 	metaPolicy              = "policy_global"
 	metaUpstreamMultipliers = "upstream_multipliers"
 
-	currentSchemaVersion = "10"
+	currentSchemaVersion = "11"
 )
 
 var schemaStatements = []string{
@@ -275,9 +275,13 @@ var schemaStatements = []string{
 	)`,
 	`CREATE INDEX IF NOT EXISTS idx_upstream_alert_events_channel_time
 		ON upstream_alert_events(channel_id, created_at DESC)`,
+}
+
+var reportSchema = []string{
 	`CREATE TABLE IF NOT EXISTS scheduled_reports (
 		id INTEGER PRIMARY KEY AUTOINCREMENT,
-		type TEXT NOT NULL UNIQUE,
+		type TEXT NOT NULL,
+		source_id TEXT NOT NULL DEFAULT '',
 		enabled INTEGER NOT NULL DEFAULT 0 CHECK (enabled IN (0, 1)),
 		interval_minutes INTEGER NOT NULL,
 		start_hour INTEGER NOT NULL,
@@ -289,7 +293,8 @@ var schemaStatements = []string{
 		last_error TEXT NOT NULL DEFAULT '',
 		next_run_at TEXT,
 		created_at TEXT NOT NULL,
-		updated_at TEXT NOT NULL
+		updated_at TEXT NOT NULL,
+		UNIQUE(type, source_id)
 	)`,
 	`CREATE TABLE IF NOT EXISTS scheduled_report_runs (
 		id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -340,6 +345,10 @@ func (s *Store) migrate() error {
 		if _, err := s.db.Exec(stmt); err != nil {
 			return fmt.Errorf("apply schema %q: %w", firstLine(stmt), err)
 		}
+	}
+
+	if err := s.migrateReportSources(); err != nil {
+		return fmt.Errorf("migrate scheduled reports: %w", err)
 	}
 
 	if _, err := s.getMeta(metaConnection); IsNotFound(err) {
@@ -397,6 +406,63 @@ func (s *Store) migrate() error {
 	return s.setMeta(metaSchemaVersion, currentSchemaVersion)
 }
 
+// 旧表按类型唯一。重建父表和运行记录表，保留主键及外键关联，避免级联删除历史记录。
+func (s *Store) migrateReportSources() error {
+	exists, err := s.tableExists("scheduled_reports")
+	if err != nil {
+		return err
+	}
+	if exists {
+		hasSource, err := s.columnExists("scheduled_reports", "source_id")
+		if err != nil {
+			return err
+		}
+		if hasSource {
+			exists = false
+		}
+	}
+	var defaultID string
+	if exists {
+		catalog, _, err := s.ScheduledReportSources()
+		if err != nil {
+			return err
+		}
+		defaultID = catalog.DefaultSourceID
+	}
+	tx, err := s.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if exists {
+		if _, err := tx.Exec(`DROP INDEX IF EXISTS idx_scheduled_report_runs_report_time;
+			ALTER TABLE scheduled_report_runs RENAME TO old_scheduled_report_runs;
+			ALTER TABLE scheduled_reports RENAME TO old_scheduled_reports`); err != nil {
+			return err
+		}
+	}
+	for _, stmt := range reportSchema {
+		if _, err := tx.Exec(stmt); err != nil {
+			return err
+		}
+	}
+	if exists {
+		if _, err := tx.Exec(`INSERT INTO scheduled_reports (`+scheduledReportColumns+`)
+			SELECT id, type, CASE WHEN type IN ('daily','weekly')
+				THEN COALESCE(NULLIF(trim(json_extract(config_json, '$.source_id')), ''), ?)
+				ELSE '' END, enabled, interval_minutes, start_hour, end_hour, timezone, config_json,
+				last_run_at, last_status, last_error, next_run_at, created_at, updated_at FROM old_scheduled_reports`, defaultID); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(`INSERT INTO scheduled_report_runs SELECT * FROM old_scheduled_report_runs;
+			DROP TABLE old_scheduled_report_runs;
+			DROP TABLE old_scheduled_reports`); err != nil {
+			return err
+		}
+	}
+	return tx.Commit()
+}
+
 // reclassifyQuotaQuery 生成重新归类的 SQL 与参数。
 //
 // 关键字与状态码一律取自 scoring 包，不在这里手抄一份。
@@ -445,7 +511,7 @@ func (s *Store) reclassifyQuotaSamples() error {
 		return err
 	}
 	// 已经是当前版本说明迁移跑过了。
-	if version == currentSchemaVersion {
+	if version == "10" || version == currentSchemaVersion {
 		return nil
 	}
 

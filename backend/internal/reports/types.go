@@ -246,7 +246,6 @@ type storedConfig struct {
 
 type storedDailyConfig struct {
 	CustomWeCom *store.ScheduledReportWeComSettings `json:"custom_wecom,omitempty"`
-	SourceID    string                              `json:"source_id,omitempty"`
 	WeComTarget string                              `json:"wecom_target,omitempty"`
 	Weekday     int                                 `json:"weekday,omitempty"`
 }

@@ -118,6 +118,46 @@ func TestScheduledReportMigrationCreatesTables(t *testing.T) {
 	}
 }
 
+func TestMigratePeriodicSourcePreservesHistory(t *testing.T) {
+	st := openTemp(t)
+	_, err := st.db.Exec(`DROP TABLE scheduled_reports;
+		CREATE TABLE scheduled_reports (
+			id INTEGER PRIMARY KEY, type TEXT NOT NULL UNIQUE, enabled INTEGER,
+			interval_minutes INTEGER, start_hour INTEGER, end_hour INTEGER, timezone TEXT,
+			config_json TEXT, last_run_at TEXT, last_status TEXT, last_error TEXT,
+			next_run_at TEXT, created_at TEXT, updated_at TEXT);
+		INSERT INTO scheduled_reports VALUES
+			(7,'daily',1,1440,23,23,'UTC','{"source_id":"source-2"}','last','ok','',NULL,'created','updated'),
+			(8,'weekly',0,10080,9,9,'UTC','{"weekday":1}',NULL,'never','',NULL,'created','updated')`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now().UTC().Format(time.RFC3339Nano)
+	run, err := st.AddScheduledReportRun(ScheduledReportRun{
+		ReportID: 7, Status: "ok", StartedAt: now, FinishedAt: now, WindowStart: now, WindowEnd: now,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i := 0; i < 2; i++ {
+		if err := st.migrateReportSources(); err != nil {
+			t.Fatal(err)
+		}
+	}
+	daily, exists, err := st.ScheduledReportForSource(ScheduledReportDaily, "source-2")
+	if err != nil || !exists || daily.ID != 7 || !daily.Enabled || daily.LastRunAt != "last" {
+		t.Fatalf("migrated daily: %+v %v", daily, err)
+	}
+	weekly, exists, err := st.ScheduledReportForSource(ScheduledReportWeekly, ScheduledReportGlobalSourceID)
+	if err != nil || !exists || weekly.ID != 8 {
+		t.Fatalf("migrated weekly: %+v %v", weekly, err)
+	}
+	items, _, _, _, err := st.ScheduledReportRuns(daily.ID, 1, 10)
+	if err != nil || len(items) != 1 || items[0].ID != run.ID {
+		t.Fatalf("migrated runs: %+v %v", items, err)
+	}
+}
+
 func TestPeriodicConfigTransactionRollsBackAndPreservesState(t *testing.T) {
 	st := openTemp(t)
 	daily := ScheduledReport{Type: ScheduledReportDaily, Enabled: true, IntervalMinutes: 1440, StartHour: 23, EndHour: 23, Timezone: "UTC", ConfigJSON: `{"source_id":"old"}`}
